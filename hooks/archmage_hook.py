@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+"""Archmage hooks for Claude Code.
+
+  session-start  say once whether EasyAudit is reachable
+  record         remember each Magento file the agent edits (PostToolUse)
+  after-edit     at the end of the turn, check those files (Stop)
+
+With EasyAudit: run it, keep only findings on the lines the agent changed, hand them back with
+the playbook for each rule. Without it: ask the agent to self-check the files against the playbooks.
+A hook must never break a session, so every failure ends in a silent exit 0.
+"""
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SKILL_DIR = os.path.join(PLUGIN_ROOT, "skills", "archmage")
+MAGENTO_EXT = (".php", ".phtml", ".xml")
+SKIP_DIRS = ("/vendor/", "/generated/", "/var/", "/pub/static/", "/node_modules/", "/.git/")
+MAX_ROUNDS = 3        # EasyAudit re-checks per turn before letting the agent stop
+MAX_LISTED = 15       # findings shown per round
+SCAN_TIMEOUT = 120    # seconds
+
+
+def data_dir():
+    base = os.environ.get("CLAUDE_PLUGIN_DATA") or os.path.join(tempfile.gettempdir(), "archmage")
+    os.makedirs(base, exist_ok=True)
+    return base
+
+
+def session_file(session_id, suffix):
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id or "nosession")
+    return os.path.join(data_dir(), safe + suffix)
+
+
+def project_dir(payload):
+    return os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd()
+
+
+def is_magento_file(path):
+    """A PHP/phtml/XML file that sits inside a Magento module, theme or app/ tree."""
+    if not path.endswith(MAGENTO_EXT):
+        return False
+    norm = path.replace(os.sep, "/")
+    if any(part in norm for part in SKIP_DIRS):
+        return False
+    if "/app/code/" in norm or "/app/design/" in norm or "/app/etc/" in norm:
+        return True
+    folder = os.path.dirname(path)
+    for _ in range(8):  # walk up looking for a module root
+        if os.path.isfile(os.path.join(folder, "registration.php")) or os.path.isfile(os.path.join(folder, "etc", "module.xml")):
+            return True
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
+    return False
+
+
+def find_easyaudit(project):
+    """Return the EasyAudit command as an argument list, or None. Never downloads or installs anything."""
+    custom = os.environ.get("ARCHMAGE_EASYAUDIT", "").strip()
+    if custom:
+        return shlex.split(custom)
+    local = os.path.join(project, "vendor", "bin", "easyaudit")
+    if os.path.isfile(local):
+        return [local] if os.access(local, os.X_OK) else ["php", local]
+    on_path = shutil.which("easyaudit")
+    if on_path:
+        return [on_path]
+    phar = shutil.which("easyaudit.phar") or (os.path.join(project, "easyaudit.phar") if os.path.isfile(os.path.join(project, "easyaudit.phar")) else None)
+    if phar and shutil.which("php"):
+        return ["php", phar]
+    return None
+
+
+def has_fixer(cmd):
+    try:
+        out = subprocess.run(cmd + ["--help"], capture_output=True, text=True, timeout=20).stdout
+    except Exception:
+        return False
+    return "fix-apply" in out
+
+
+def load_rules():
+    rules = {}
+    try:
+        with open(os.path.join(SKILL_DIR, "rules.tsv"), encoding="utf-8") as handle:
+            for line in handle:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) == 2:
+                    rules[parts[0]] = parts[1]
+    except OSError:
+        pass
+    return rules
+
+
+def playbook_text(name):
+    """A playbook without its header, or '' if it cannot be read."""
+    try:
+        with open(os.path.join(SKILL_DIR, "playbooks", name), encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return ""
+    return re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S).strip()
+
+
+def file_kind(path):
+    if path.endswith(".phtml"):
+        return "phtml"
+    if path.endswith(".php"):
+        return "php"
+    return "di" if os.path.basename(path) == "di.xml" else "xml"
+
+
+def checklist(kinds):
+    """For a self-check: what each playbook of these file kinds looks for, taken from its 'When this fires'."""
+    items = []
+    folder = os.path.join(SKILL_DIR, "playbooks")
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return ""
+    for name in names:
+        if not name.endswith(".md"):
+            continue
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        kind = re.search(r"^file_type: *(\S+)", text, re.M)
+        if not kind or kind.group(1) not in kinds:
+            continue
+        fires = re.search(r"^## When this fires\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+        if fires:
+            items.append("[%s] %s" % (name, " ".join(fires.group(1).split())[:420]))
+    return "\n".join(items)
+
+
+def changed_lines(project, path):
+    """Line ranges the working tree changed in `path` compared with HEAD.
+    Returns None when every line counts as changed (new file, no git, or git failed)."""
+    try:
+        inside = subprocess.run(["git", "-C", project, "rev-parse", "--is-inside-work-tree"],
+                                capture_output=True, text=True, timeout=10)
+        if inside.returncode != 0:
+            return None
+        tracked = subprocess.run(["git", "-C", project, "ls-files", "--error-unmatch", "--", path],
+                                 capture_output=True, text=True, timeout=10)
+        if tracked.returncode != 0:
+            return None
+        diff = subprocess.run(["git", "-C", project, "diff", "-U0", "HEAD", "--", path],
+                              capture_output=True, text=True, timeout=20)
+        if diff.returncode != 0:
+            return None
+    except Exception:
+        return None
+    ranges = []
+    for match in re.finditer(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", diff.stdout, re.M):
+        start, count = int(match.group(1)), int(match.group(2) or "1")
+        # A pure deletion (count 0) still touches the line it was removed from.
+        ranges.append((start, start + max(count, 1) - 1))
+    return ranges
+
+
+def touches(ranges, start, end):
+    if ranges is None:
+        return True
+    return any(start <= hi and end >= lo for lo, hi in ranges)
+
+
+def run_scan(cmd, project):
+    """Run EasyAudit on the project; return SARIF results with absolute file paths, or None on failure."""
+    out_dir = tempfile.mkdtemp(prefix="archmage-")
+    sarif = os.path.join(out_dir, "scan.sarif")
+    try:
+        subprocess.run(cmd + ["scan", project, "--format=sarif", "--output=" + sarif],
+                       capture_output=True, text=True, timeout=SCAN_TIMEOUT, cwd=project)
+        with open(sarif, encoding="utf-8") as handle:
+            runs = json.load(handle).get("runs", [])
+    except Exception:
+        return None
+    finally:
+        shutil.rmtree(out_dir, ignore_errors=True)
+    findings = []
+    for run in runs:
+        for result in run.get("results", []):
+            for location in result.get("locations", [])[:1]:
+                physical = location.get("physicalLocation", {})
+                uri = physical.get("artifactLocation", {}).get("uri", "")
+                if uri.startswith("file://"):
+                    uri = uri[len("file://"):]
+                region = physical.get("region", {})
+                start = int(region.get("startLine", 1) or 1)
+                findings.append({
+                    "rule": result.get("ruleId", ""),
+                    "message": (result.get("message", {}).get("text", "") or "").strip(),
+                    "file": os.path.normpath(uri if os.path.isabs(uri) else os.path.join(project, uri)),
+                    "start": start,
+                    "end": int(region.get("endLine", start) or start),
+                })
+    return findings
+
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj))
+    sys.exit(0)
+
+
+def read_edits(session_id):
+    try:
+        with open(session_file(session_id, ".edits"), encoding="utf-8") as handle:
+            return sorted({line.strip() for line in handle if line.strip()})
+    except OSError:
+        return []
+
+
+def clear_turn(session_id):
+    for suffix in (".edits", ".rounds"):
+        try:
+            os.remove(session_file(session_id, suffix))
+        except OSError:
+            pass
+
+
+# --- hook entry points ---------------------------------------------------------------------------
+
+def forget_old_sessions(days=2):
+    """Per-session files are removed at the end of a turn; drop the ones a crashed session left behind."""
+    import time
+    limit = time.time() - days * 86400
+    for name in os.listdir(data_dir()):
+        if name.endswith((".edits", ".rounds")):
+            path = os.path.join(data_dir(), name)
+            try:
+                if os.path.getmtime(path) < limit:
+                    os.remove(path)
+            except OSError:
+                pass
+
+
+def session_start(payload):
+    forget_old_sessions()
+    project = project_dir(payload)
+    cmd = find_easyaudit(project)
+    if cmd:
+        fixer = has_fixer(cmd)
+        text = ("Archmage: EasyAudit is available (`%s`). After you edit Magento files, they are checked with it "
+                "at the end of your turn." % " ".join(shlex.quote(part) for part in cmd))
+        if fixer:
+            text += " The sponsors fixer (`fix-apply`) is available: see 'Using the fixer' in the archmage skill."
+        emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})
+    text = ("Archmage: EasyAudit was not found. After you edit Magento files, self-check them with the archmage "
+            "skill's playbooks. Do not install EasyAudit yourself.")
+    out = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
+    marker = os.path.join(data_dir(), "notice-shown")
+    if not os.path.exists(marker):  # tell the user once, not every session
+        out["systemMessage"] = ("Archmage works on its own. Findings are exact with EasyAudit (free): "
+                                "https://github.com/crealoz/easyaudit-cli")
+        try:
+            open(marker, "w").close()
+        except OSError:
+            pass
+    emit(out)
+
+
+def record(payload):
+    path = (payload.get("tool_input") or {}).get("file_path") or (payload.get("tool_input") or {}).get("notebook_path")
+    if not path:
+        return
+    path = os.path.normpath(path if os.path.isabs(path) else os.path.join(project_dir(payload), path))
+    if is_magento_file(path):
+        with open(session_file(payload.get("session_id"), ".edits"), "a", encoding="utf-8") as handle:
+            handle.write(path + "\n")
+
+
+def after_edit(payload):
+    session_id = payload.get("session_id")
+    edits = [path for path in read_edits(session_id) if os.path.isfile(path)]
+    if not edits:
+        clear_turn(session_id)
+        return
+    project = project_dir(payload)
+    rel = lambda path: os.path.relpath(path, project) if path.startswith(project) else path
+    cmd = find_easyaudit(project)
+
+    if not cmd:
+        # Playbook mode: one reminder per turn, never a second block.
+        clear_turn(session_id)
+        if payload.get("stop_hook_active"):
+            return
+        listed = "\n".join("- " + rel(path) for path in edits[:30])
+        emit({"decision": "block", "reason": (
+            "Archmage: you edited Magento files this turn:\n%s\n\n"
+            "Before you finish, check your change against the patterns below (one per playbook; cross-file ones "
+            "mean opening the other file). Fix anything your change introduced, using the playbook named in "
+            "brackets (folder: %s), and tell the user in one line what you checked. Older problems are not yours: "
+            "mention them, do not fix them unasked. If you already did this for these files, say so and finish.\n\n%s"
+        ) % (listed, os.path.join(SKILL_DIR, "playbooks"), checklist({file_kind(path) for path in edits}))})
+
+    rounds_path = session_file(session_id, ".rounds")
+    try:
+        rounds = int(open(rounds_path).read().strip() or "0")
+    except (OSError, ValueError):
+        rounds = 0
+    findings = run_scan(cmd, project)
+    if findings is None:  # scan failed or timed out: do not hold the agent hostage
+        clear_turn(session_id)
+        emit({"systemMessage": "Archmage: the EasyAudit scan failed or timed out; nothing was checked this turn."})
+
+    edited = set(edits)
+    ranges = {path: changed_lines(project, path) for path in edits}
+    mine, older = [], 0
+    for finding in findings:
+        if finding["file"] not in edited:
+            continue
+        if touches(ranges[finding["file"]], finding["start"], finding["end"]):
+            mine.append(finding)
+        else:
+            older += 1
+
+    if not mine or rounds >= MAX_ROUNDS:
+        clear_turn(session_id)
+        if mine:
+            emit({"systemMessage": "Archmage: %d finding(s) remain on the edited lines after %d rounds." % (len(mine), rounds)})
+        return
+
+    with open(rounds_path, "w") as handle:
+        handle.write(str(rounds + 1))
+    rules = load_rules()
+    lines = []
+    for finding in mine[:MAX_LISTED]:
+        playbook = rules.get(finding["rule"])
+        where = "%s:%d" % (rel(finding["file"]), finding["start"])
+        guide = os.path.join(SKILL_DIR, "playbooks", playbook) if playbook else "no playbook"
+        lines.append("- %s  [%s]  %s\n  playbook: %s" % (where, finding["rule"], finding["message"], guide))
+    more = len(mine) - MAX_LISTED
+    reason = "The Archmage has notes. EasyAudit found %d issue(s) on the lines you changed:\n%s" % (len(mine), "\n".join(lines))
+    if more > 0:
+        reason += "\n(+%d more of the same kind)" % more
+    reason += ("\n\nFix them following each playbook, then finish. If a playbook's edge case applies, leave the code "
+               "and tell the user why.")
+    shown = []
+    for finding in mine:
+        playbook = rules.get(finding["rule"])
+        if playbook and playbook not in shown and len(shown) < 3:
+            shown.append(playbook)
+    for playbook in shown:  # inline, so the agent does not need to open a file outside the project
+        text = playbook_text(playbook)
+        if text:
+            reason += "\n\n===== playbook: %s =====\n%s" % (playbook, text)
+    if older:
+        reason += " %d older finding(s) in the same files are not yours: mention the count, do not fix them unasked." % older
+    emit({"decision": "block", "reason": reason})
+
+
+def main():
+    try:
+        payload = json.load(sys.stdin)
+    except Exception:
+        payload = {}
+    action = sys.argv[1] if len(sys.argv) > 1 else ""
+    try:
+        {"session-start": session_start, "record": record, "after-edit": after_edit}.get(action, lambda _: None)(payload)
+    except SystemExit:
+        raise
+    except Exception:
+        pass
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

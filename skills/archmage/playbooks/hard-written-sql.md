@@ -1,0 +1,88 @@
+---
+processor: HardWrittenSQL
+rules: magento.code.hard-written-sql-select, magento.code.hard-written-sql-insert, magento.code.hard-written-sql-update, magento.code.hard-written-sql-delete, magento.code.hard-written-sql-join
+file_type: php
+security: true
+sponsors_fixer: no
+---
+
+# HardWrittenSQL
+
+## When this fires
+Raw SQL in PHP — `$connection->query("SELECT … FROM …")`,
+`$connection->query("INSERT INTO …")`, etc. Multiple sub-rules
+(`-select`, `-insert`, `-update`, `-delete`, `-join`).
+
+This is also a **security finding**: raw SQL is the dominant source of SQL
+injection in Magento extensions. Even when current usage is safe, the next
+maintainer adding a `WHERE name = '$input'` is one keystroke away from a CVE.
+
+## Workflow
+Read the working method in [`SKILL.md`](../SKILL.md). Then per
+finding, replace with the appropriate Magento abstraction:
+
+### SELECT / JOIN
+Use the `Select` builder or a Collection:
+```php
+$select = $connection->select()
+    ->from(['p' => $resource->getTableName('catalog_product_entity')])
+    ->joinLeft(['s' => $resource->getTableName('cataloginventory_stock_item')],
+               'p.entity_id = s.product_id', ['qty'])
+    ->where('p.type_id = ?', 'simple');
+$rows = $connection->fetchAll($select);
+```
+
+### INSERT
+```php
+$connection->insert(
+    $resource->getTableName('vendor_table'),
+    ['column' => $value]
+);
+```
+or, preferably, the repository's `save()`.
+
+### UPDATE
+```php
+$connection->update(
+    $resource->getTableName('vendor_table'),
+    ['column' => $value],
+    ['id = ?' => $id]
+);
+```
+
+### DELETE
+```php
+$connection->delete(
+    $resource->getTableName('vendor_table'),
+    ['id = ?' => $id]
+);
+```
+
+## Integrity check
+- Assert the **compiled SQL string** matches the original query, not the query
+  *result* — there is no seeded database in the test harness, so a result-level
+  assertion is not executable (an AI told to write one will either skip it
+  silently or fabricate a passing test). Build the `Select`, then compare its
+  assembled SQL:
+  ```php
+  // Magento\Framework\DB\Select implements __toString() / assemble()
+  $this->assertSame(
+      'SELECT `p`.* FROM `catalog_product_entity` AS `p` WHERE (p.type_id = \'simple\')',
+      $select->assemble()              // or (string) $select
+  );
+  ```
+  This is deterministic and needs no connection. Confirm bound values render
+  through `?` placeholders — never string-interpolated into the SQL.
+- If you can run against a real DB (integration tier, not the unit harness),
+  additionally assert the row set is unchanged. Otherwise the compiled-string
+  check is the contract.
+- For setup/migration code: **stop and ask the user before applying** —
+  schema-touching SQL can break installations.
+- Re-run the check to confirm cleared.
+
+## Safety
+- This rule carries a security flag (`security: true` in the processor's
+  impact metrics).
+- Never replace raw SQL with string-interpolated builder calls
+  (`->where("col = '$value'")`). Always use bound parameters
+  (`->where('col = ?', $value)`).

@@ -1,0 +1,89 @@
+---
+processor: CollectionInLoop
+rules: magento.performance.collection-in-loop
+file_type: php
+sponsors_fixer: no
+---
+
+# CollectionInLoop
+
+## When this fires
+A collection or model is loaded inside a `foreach` / `for` / `while`:
+- `$collection->load()` inside the loop body
+- `$factory->create()->load($id)` inside the loop body
+- `$repository->getById($id)` inside the loop body
+- `$collection->getFirstItem()` inside the loop body
+
+This is the **N+1 query problem** — every iteration hits the database. On
+collections of 100+ items it's catastrophic.
+
+## Workflow
+Read the working method in [`SKILL.md`](../SKILL.md). Then per
+finding, pick the right pattern:
+
+### Pattern A — load all needed entities once, before the loop
+```php
+// Before
+foreach ($orderIds as $id) {
+    $order = $this->orderRepository->getById($id);
+    // ...
+}
+
+// After
+$searchCriteria = $this->searchCriteriaBuilder
+    ->addFilter('entity_id', $orderIds, 'in')
+    ->create();
+$orders = $this->orderRepository->getList($searchCriteria)->getItems();
+foreach ($orders as $order) {
+    // ...
+}
+```
+
+### Pattern B — build a map outside the loop, look up inside
+When the loop iterates **other** entities and only needs data from a related
+entity:
+```php
+// Before
+foreach ($products as $product) {
+    $stock = $this->stockRepository->get($product->getSku());
+    // ...
+}
+
+// After
+$skus = array_map(fn($p) => $p->getSku(), $products);
+$stockBySku = [];
+foreach ($this->stockRepository->getList(/* filter by SKU IN */)->getItems() as $stock) {
+    $stockBySku[$stock->getSku()] = $stock;
+}
+foreach ($products as $product) {
+    $stock = $stockBySku[$product->getSku()] ?? null;
+    // ...
+}
+```
+
+### Pattern C — hoist the collection
+For `getFirstItem()` patterns where the loop key is the filter:
+```php
+// Before
+foreach ($skus as $sku) {
+    $product = $this->productCollectionFactory->create()
+        ->addFieldToFilter('sku', $sku)
+        ->getFirstItem();
+}
+
+// After
+$collection = $this->productCollectionFactory->create()
+    ->addFieldToFilter('sku', ['in' => $skus]);
+$bySkU = [];
+foreach ($collection as $product) { $bySku[$product->getSku()] = $product; }
+foreach ($skus as $sku) {
+    $product = $bySku[$sku] ?? null;
+}
+```
+
+## Integrity check
+- Re-run the check to confirm cleared.
+- Add a unit test asserting query count using Magento's `Query\Log` or the
+  `\Magento\Framework\DB\Logger` profiler.
+- Benchmark with a realistic dataset (100+ items) before and after — gains
+  should be 10x+.

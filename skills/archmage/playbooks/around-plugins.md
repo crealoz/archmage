@@ -1,0 +1,43 @@
+---
+processor: AroundPlugins
+rules: aroundToBeforePlugin, aroundToAfterPlugin
+file_type: php
+sponsors_fixer: yes
+---
+
+# AroundPlugins
+
+## When this fires
+The processor classifies an `around*` plugin as actually being a before- or
+after-plugin (the `$proceed` invocation is at the very start or very end). A
+before or after plugin does the same job with less overhead and a shallower call stack.
+
+## Fix by hand
+Decide which case you have by where `$proceed(...)` is called:
+
+- **First statement, arguments possibly altered → `before` plugin.**
+  1. Rename `around<Method>` to `before<Method>`.
+  2. Drop the `callable $proceed` parameter.
+  3. Return the (possibly modified) arguments as an array: `return [$arg1, $arg2];`
+     or return nothing if they are unchanged.
+- **Last statement, result possibly altered → `after` plugin.**
+  1. Rename `around<Method>` to `after<Method>`.
+  2. Drop `callable $proceed`; add `$result` right after `$subject`. Keep the
+     original arguments after `$result` only if the body uses them.
+  3. Return `$result` (modified or not).
+
+No `di.xml` change is needed: the plugin class and its declaration stay the same.
+
+## Edge cases
+- `$proceed()` wrapped in `try/catch`, called conditionally, or called more than
+  once is a real around plugin. Leave it.
+- If `$proceed()` is never called, the plugin replaces the original method on
+  purpose. Leave it and say so.
+
+## Check
+Re-run the check. Run the plugin's unit test if it has one.
+
+## Faster path (optional)
+The EasyAudit sponsors edition generates this change as a reviewable patch
+(`easyaudit fix-apply`), with no tokens spent. See "Using the fixer" in
+[`SKILL.md`](../SKILL.md). Never required: the recipe above is complete.

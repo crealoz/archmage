@@ -1,0 +1,41 @@
+---
+processor: UseOfObjectManager
+rules: replaceObjectManager
+file_type: php
+cost: 3
+sponsors_fixer: yes
+---
+
+# UseOfObjectManager
+
+## When this fires
+Code calls `\Magento\Framework\App\ObjectManager::getInstance()->get(X)` or
+`->create(X)`. ObjectManager bypasses the DI container and breaks testability.
+
+## Fix by hand
+1. Add the class to the constructor as a typed parameter and store it on a
+   private property (constructor promotion is fine on PHP 8).
+2. Replace `ObjectManager::getInstance()->get(X::class)` with `$this->x`.
+3. For `->create(X::class)`, inject `XFactory` instead and replace the call with
+   `$this->xFactory->create()`. Magento generates the factory class.
+4. Remove the `ObjectManager` import if nothing else uses it.
+
+## Edge cases
+- **Subclasses break when a constructor changes.** Before editing a non-`final`
+  class, look for subclasses: `grep -rn "extends <ClassName>" <project> --include=*.php`.
+  If there are any, update their constructors in the same change, or stop and
+  ask. Treat a class marked `@api` as a public contract.
+- **Static methods** have no constructor: pass the dependency as an argument, or
+  make the method non-static.
+- **Circular dependencies**: inject a `\Proxy` (see
+  [`proxy-for-heavy-classes.md`](proxy-for-heavy-classes.md)) or rethink the split.
+- Factories, proxies and generated code legitimately use ObjectManager. Leave them.
+
+## Check
+`php -l` on the file, re-run the check, and run the unit tests: this edit
+rewrites constructors and is the one most likely to break something.
+
+## Faster path (optional)
+The EasyAudit sponsors edition generates this change as a reviewable patch
+(`easyaudit fix-apply`), with no tokens spent. See "Using the fixer" in
+[`SKILL.md`](../SKILL.md). Never required: the recipe above is complete.

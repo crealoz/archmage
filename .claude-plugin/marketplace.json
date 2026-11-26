@@ -1,0 +1,12 @@
+{
+  "name": "crealoz",
+  "owner": { "name": "Crealoz", "url": "https://github.com/crealoz" },
+  "description": "Magento 2 tooling for AI coding agents",
+  "plugins": [
+    {
+      "name": "archmage",
+      "source": "./",
+      "description": "Magento 2 checks and fix playbooks, run after every agent edit."
+    }
+  ]
+}
