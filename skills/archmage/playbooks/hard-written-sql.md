@@ -13,9 +13,25 @@ Raw SQL in PHP — `$connection->query("SELECT … FROM …")`,
 `$connection->query("INSERT INTO …")`, etc. Multiple sub-rules
 (`-select`, `-insert`, `-update`, `-delete`, `-join`).
 
-This is also a **security finding**: raw SQL is the dominant source of SQL
-injection in Magento extensions. Even when current usage is safe, the next
-maintainer adding a `WHERE name = '$input'` is one keystroke away from a CVE.
+This is also a **security finding** when a value is concatenated into the
+query: raw SQL is the dominant source of SQL injection in Magento extensions.
+A query built only from constants and `getTableName()` results is not
+injectable today, but the next maintainer adding a `WHERE name = '$input'` is
+one keystroke away from a CVE.
+
+## Read the query before choosing the fix
+EasyAudit matches the SQL text; it cannot tell what the query is built from.
+Decide which problem you have:
+
+- **A value is concatenated or interpolated** (a variable, request data, a
+  method result other than `getTableName()`): this is an injection risk. Fix
+  it first, with bound parameters.
+- **Only constants and `getTableName()` results** (often inside a
+  `Zend_Db_Expr` subquery): not injectable. Say so, and look at the cost
+  instead: a derived table or subquery over a whole table, run on every page
+  load, is a performance problem that the rule's severity does not express.
+  Rewriting it with the query builder does not fix that; the query itself has
+  to change (filter earlier, join instead of subquery, precompute).
 
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per

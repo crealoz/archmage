@@ -10,13 +10,17 @@ sponsors_fixer: yes
 
 ## When this fires
 A class registered as a CLI command (`Magento\Framework\Console\CommandList`)
-injects a heavy dependency (Session, Collection, ResourceModel, Helper)
-without going through a `\Proxy`. CLI commands instantiate the full DI graph at
-boot, so every non-proxy heavy dep slows every CLI invocation.
+injects a dependency without going through a `\Proxy`. Every registered
+command is instantiated on each `bin/magento` call, so each constructor
+dependency is built on every CLI invocation, whichever command runs.
+
+Every constructor dependency is checked, one by one, except factories and the
+optional `$name` parameter. Declaring a proxy for some of them does not clear
+the others.
 
 ## Fix by hand
-In the module's `etc/di.xml`, pass a proxy for each heavy constructor argument
-of the command class:
+In the module's `etc/di.xml`, pass a proxy for each reported constructor
+argument of the command class:
 
 ```xml
 <type name="Vendor\Module\Console\Command\Foo">
@@ -26,8 +30,9 @@ of the command class:
 </type>
 ```
 
-`name` is the constructor parameter name without `$`. The PHP constructor does
-not change; Magento generates the `Proxy` class.
+`name` is the constructor parameter name without `$`. Write the class name as
+Magento does, without a leading backslash. The PHP constructor does not change;
+Magento generates the `Proxy` class.
 
 ## Edge cases
 - A `final` class cannot be proxied. Leave that argument and say so.

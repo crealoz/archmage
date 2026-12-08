@@ -2,11 +2,13 @@ advancedBlockVsVM	advanced-block-vs-viewmodel.md
 anonymousApiExposure	anonymous-api-exposure.md
 aroundToAfterPlugin	around-plugins.md
 aroundToBeforePlugin	around-plugins.md
+blockInjection	specific-class-injection.md
 blockViewModelRatio	block-viewmodel-ratio.md
 brokenAcl	broken-acl.md
 collectionMustUseFactory	specific-class-injection.md
 countOnCollection	count-on-collection.md
 cronIntegrity	cron-integrity.md
+dataCrunchInPhtml	advanced-block-vs-viewmodel.md
 duplicatePreferences	preferences.md
 extensionOfAbstractHelper	helpers.md
 extensionOfAbstractMethod	payment-interface-use-audit.md
@@ -41,6 +43,7 @@ repositoryMustUseInterface	specific-class-injection.md
 resourceModelInjection	specific-class-injection.md
 sameModulePlugin	same-module-plugins.md
 specificClassInjection	specific-class-injection.md
+statefulBuilderInjection	specific-class-injection.md
 statefulModelInjection	specific-class-injection.md
 thisToBlock	advanced-block-vs-viewmodel.md
 unusedModules	unused-modules.md

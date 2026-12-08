@@ -13,6 +13,13 @@ classes are instantiated millions of times across all areas; intercepting them
 applies your plugin to **every** consumer, with broad blast radius and
 performance cost.
 
+The finding is high, not medium, when the target is a base class extended by
+many others: `AbstractModel`, `AbstractExtensibleModel`, `AbstractDb`,
+`AbstractCollection`, `DataObject`, `AbstractBlock`, `Template`, `Action`.
+A plugin on a base class is inherited: every subclass gets its own interceptor,
+including classes that have no plugin of their own. Option A below is the fix
+to prefer there.
+
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
 finding, in order of preference:

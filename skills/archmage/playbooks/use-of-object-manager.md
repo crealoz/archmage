@@ -30,6 +30,14 @@ Code calls `\Magento\Framework\App\ObjectManager::getInstance()->get(X)` or
 - **Circular dependencies**: inject a `\Proxy` (see
   [`proxy-for-heavy-classes.md`](proxy-for-heavy-classes.md)) or rethink the split.
 - Factories, proxies and generated code legitimately use ObjectManager. Leave them.
+- **Constructor fallback**: `$this->x = $x ?? ObjectManager::getInstance()->get(X::class);`
+  looks like dead code kept for backward compatibility. It is live whenever a
+  subclass overrides the constructor and calls `parent::__construct()` without
+  passing `$x`. Before removing it, list the subclasses
+  (`grep -rn "extends <ClassName>" <project> --include=*.php`) and read each
+  `parent::__construct(...)` call. If some do not pass the argument, fix those
+  subclasses in the same change, then remove the fallback. Say how many
+  subclasses relied on it.
 
 ## Check
 `php -l` on the file, re-run the check, and run the unit tests: this edit
