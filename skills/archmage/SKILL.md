@@ -28,7 +28,8 @@ following works, use it:
 
 Exit code 1 or 2 only means findings exist. Read the SARIF file: each result has
 a `ruleId`, a file and a line. **Keep only results on files you edited** unless
-the user asked for a wider cleanup. Find the playbook for each `ruleId` in
+the user asked for a wider cleanup or an audit (see "Auditing a module" below).
+Find the playbook for each `ruleId` in
 [`rules.tsv`](rules.tsv) (rule id, tab, playbook file under
 [`playbooks/`](playbooks/)).
 
@@ -87,6 +88,39 @@ Limits:
   or an API route, or touching a payment method. These need a human decision.
 - Do not run `bin/magento` commands unless the user has a working install and
   agreed; say which command they should run instead.
+
+## Auditing a module
+
+When the user asks for an audit, or asks you to judge the findings of a scan
+rather than fix your own change, work on the whole path and on every finding.
+
+1. **Scan the whole path** and group the results by `ruleId`. Note the EasyAudit
+   version (`<easyaudit> --version`).
+2. **Read the playbook of a rule before judging any of its findings**: "When
+   this fires", the edge cases, and the entries for that rule in
+   [`known-false-positives.md`](known-false-positives.md). Many questions you
+   are about to work out from the code are already answered there.
+3. **Open the code of each finding** (or of a sample you state, when there are
+   hundreds of the same kind) and give it one verdict:
+
+   | Verdict | Meaning |
+   |---|---|
+   | True positive | The pattern the rule describes is in the code. Legacy code is a true positive. So is a defect inherited from a parent class, a dependency or badly written third-party code: say where it comes from, do not excuse it. |
+   | False positive | The tool is wrong: the pattern is not there, or the playbook says this case must be left alone. Nothing else is a false positive. |
+   | Not judged | You could not check (class outside the scanned code, no `vendor/`). Say so. |
+
+4. **Do not downgrade a true positive to "no impact" or "cosmetic" on the
+   reading of the code alone.** Impact is a measurement: a profile, a query
+   log, cache headers. Without one, write "impact not measured". A finding the
+   user may choose to accept is still a true positive.
+5. **Report per rule**: detections, true positives, false positives with the
+   reason and the known issue if there is one, what you did not judge. Console
+   counters can be higher than the number of report entries: detections on
+   consecutive lines are merged, and a merged entry carries a `count` field.
+6. A false positive that is not in `known-false-positives.md` is worth an
+   issue on `crealoz/easyaudit-cli`. Draft it and ask the user before posting.
+
+To fix what the audit found, rule by rule, use the `archmage-remediate` agent.
 
 ## Using the fixer (sponsors edition only)
 
