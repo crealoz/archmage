@@ -33,9 +33,9 @@ Replace `count($collection)` or `sizeof($collection)` with
   }
   ```
 
-  Recent EasyAudit versions no longer report this case. Older ones do, and so
-  may the sponsors fixer: discard a generated patch that replaces `count()` on
-  a collection iterated in the same function.
+  EasyAudit 2.1.0 and later no longer report this case. Older versions do, and
+  the sponsors fixer then patches it: discard a generated patch that replaces
+  `count()` on a collection iterated in the same function.
 - Arrays and other non-collection values: the rule does not apply. Leave them.
 
 ## Check
@@ -45,3 +45,7 @@ Re-run the check.
 The EasyAudit sponsors edition generates this change as a reviewable patch
 (`easyaudit fix-apply`), with no tokens spent. See "Using the fixer" in
 [`SKILL.md`](../SKILL.md). Never required: the recipe above is complete.
+
+Read each patch against the edge cases above before applying it. With an
+EasyAudit older than 2.1.0, `count()` on a collection that is iterated in the
+same function is still reported and patched: discard that patch.

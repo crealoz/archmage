@@ -51,3 +51,8 @@ Re-run the check. Run the plugin's unit test if it has one.
 The EasyAudit sponsors edition generates this change as a reviewable patch
 (`easyaudit fix-apply`), with no tokens spent. See "Using the fixer" in
 [`SKILL.md`](../SKILL.md). Never required: the recipe above is complete.
+
+Read each patch against the edge cases above before applying it. With an
+EasyAudit older than 2.1.0, a plugin that skips `$proceed()` on one branch is
+still reported and the fixer converts it, which breaks that branch: discard
+that patch.
