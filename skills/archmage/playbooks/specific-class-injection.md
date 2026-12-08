@@ -58,6 +58,25 @@ unless a fresh object is really needed.
 - If the class is extended or used elsewhere, search for consumers before
   changing its constructor: `grep -rn "ClassName" <project> --include=*.php`.
 
+## Classes outside the scanned code
+EasyAudit grades `specificClassInjection` only when the injected class is part
+of the scanned code. For a core or third-party class (the message then says
+"manual verification recommended"), it cannot know whether an interface
+exists. You can: open the class under `vendor/` and read its declaration.
+
+1. It implements a service interface (`Magento\Backend\Model\Url` →
+   `Magento\Backend\Model\UrlInterface`, `Magento\Directory\Model\PriceCurrency`
+   → `Magento\Framework\Pricing\PriceCurrencyInterface`): check that a
+   `preference` maps the interface to the class
+   (`grep -rn "for=\"<Interface>\"" vendor/magento/*/etc --include=di.xml`),
+   then retype the argument to the interface.
+2. It has no interface, or only a marker one (`ArgumentInterface`,
+   `OptionSourceInterface`): leave the injection and say there is nothing else
+   to inject. This is a false positive, not debt.
+3. `vendor/` is not available: say you could not check, and do not retype.
+
+Never add an interface or a `preference` for a class you do not own.
+
 ## Check
 `php -l`, re-run the check, run the unit tests.
 
