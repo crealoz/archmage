@@ -1,6 +1,6 @@
 ---
 processor: AroundPlugins
-rules: aroundToBeforePlugin, aroundToAfterPlugin
+rules: aroundToBeforePlugin, aroundToAfterPlugin, overrideNotPlugin, deepPluginStack
 file_type: php
 sponsors_fixer: yes
 ---
@@ -27,6 +27,18 @@ Decide which case you have by where `$proceed(...)` is called:
   3. Return `$result` (modified or not).
 
 No `di.xml` change is needed: the plugin class and its declaration stay the same.
+
+## Other rules of this processor
+- **`overrideNotPlugin`**: an `around*` method that has no callable parameter,
+  or never calls it. It replaces the original method instead of wrapping it.
+  If that is intended, say so and leave it; a `preference` states the same
+  intent more clearly. If it is an oversight, call `$proceed(...)`.
+- **`deepPluginStack`**: two or more around plugins target the same method.
+  Each one wraps the next, so the cost and the difficulty of tracing the call
+  add up. The finding lists the plugins and their `di.xml` declarations.
+  Convert the ones that qualify to before or after plugins with the recipe
+  above (they do not nest), or merge plugins of the same module into one.
+  Plugins declared by other vendors are not yours to change: report them.
 
 ## Edge cases
 - `$proceed()` wrapped in `try/catch`, called conditionally, or called more than
