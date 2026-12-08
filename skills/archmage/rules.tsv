@@ -9,6 +9,7 @@ collectionMustUseFactory	specific-class-injection.md
 countOnCollection	count-on-collection.md
 cronIntegrity	cron-integrity.md
 dataCrunchInPhtml	advanced-block-vs-viewmodel.md
+deepPluginStack	around-plugins.md
 duplicatePreferences	preferences.md
 extensionOfAbstractHelper	helpers.md
 extensionOfAbstractMethod	payment-interface-use-audit.md
@@ -23,6 +24,7 @@ magento.code.hard-written-sql-join	hard-written-sql.md
 magento.code.hard-written-sql-select	hard-written-sql.md
 magento.code.hard-written-sql-update	hard-written-sql.md
 magento.code.use-of-registry	use-of-registry.md
+magento.code.useless-object-manager-import	use-of-object-manager.md
 magento.di.global-area-scope	di-area-scope.md
 magento.performance.collection-in-loop	collection-in-loop.md
 magento.performance.count-on-collection	count-on-collection.md

@@ -42,8 +42,17 @@ not change; Magento generates the `Proxy` class.
 ## Edge cases
 - A `final` class cannot be proxied.
 - If the dependency is an interface, proxy the concrete class behind it.
-- If the consumer uses the dependency on every request (a block or view model
-  that always renders), a proxy gains nothing. Leave it and say so.
+- Leave an injection without a proxy only when you can show that the
+  dependency is used on every instantiation of the class. Controllers and cron
+  job classes are in that case, and EasyAudit does not report them.
+- A block or a ViewModel is not in that case by default. It is created when the
+  layout is generated, before any rendering: a block with a cache lifetime
+  returns its stored HTML without running `_toHtml()`, a ViewModel is created
+  as a layout argument whether or not the template uses it, and the dependency
+  may only serve one method called under a condition. Without a measurement
+  that proves the dependency is always used, declare the proxy: it is one line
+  of `di.xml`. Do not call the finding "no impact" on the reading of the code
+  alone.
 - Being in the admin area is not such a case. `Magento\Backend\Model\Session`
   is already loaded by the admin action context, but a service that injects it
   can be instantiated elsewhere (cron, CLI, web API). Magento core declares

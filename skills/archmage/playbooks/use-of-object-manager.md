@@ -1,6 +1,6 @@
 ---
 processor: UseOfObjectManager
-rules: replaceObjectManager
+rules: replaceObjectManager, magento.code.useless-object-manager-import
 file_type: php
 cost: 3
 sponsors_fixer: yes
@@ -19,6 +19,11 @@ Code calls `\Magento\Framework\App\ObjectManager::getInstance()->get(X)` or
 3. For `->create(X::class)`, inject `XFactory` instead and replace the call with
    `$this->xFactory->create()`. Magento generates the factory class.
 4. Remove the `ObjectManager` import if nothing else uses it.
+
+## Unused import (`magento.code.useless-object-manager-import`)
+The file has `use Magento\Framework\App\ObjectManager;` but never uses it,
+usually because an earlier call was removed. Delete the `use` line. Nothing
+else changes.
 
 ## Edge cases
 - **Subclasses break when a constructor changes.** Before editing a non-`final`
