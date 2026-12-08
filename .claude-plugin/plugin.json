@@ -1,6 +1,6 @@
 {
   "name": "archmage",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The afterEdit plugin for your coding agent: Magento 2 checks and fix playbooks, run after every agent edit.",
   "author": { "name": "Crealoz", "url": "https://github.com/crealoz" },
   "homepage": "https://github.com/crealoz/archmage",
