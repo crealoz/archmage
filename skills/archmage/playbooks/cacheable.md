@@ -14,6 +14,19 @@ layout handle is served to every visitor from Full Page Cache (`default`,
 `catalog_*`, `catalogsearch_*`, `cms_*`) and low on other handles. Often added defensively without
 a real per-request dynamic component.
 
+## Does the page use Full Page Cache at all?
+EasyAudit grades the finding by the name of the layout handle only. Check what
+the handle really is before spending time on it:
+
+- **A private route** (customer account, a custom logged-in area) or **an AJAX
+  handle**: these responses are not served from Full Page Cache, so
+  `cacheable="false"` disables nothing there. Say so and leave it; do not add
+  `getIdentities()` to a block that is never cached.
+- **A handle merged into a public page**: search for
+  `<update handle="<this_handle>"/>` in the layout files. If a public handle
+  (`default`, a catalog or CMS page) includes it, the block disables the cache
+  of that public page, whatever the severity says. Treat it as high.
+
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
 finding, audit the block's PHP class:

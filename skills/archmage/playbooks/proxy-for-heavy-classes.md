@@ -52,6 +52,16 @@ not change; Magento generates the `Proxy` class.
   (crealoz/easyaudit-cli#16). If the proxy is in `di.xml` with the right
   argument name, the finding is a false positive on that version.
 
+## Where the cost is highest
+The rule gives every finding the same severity. Two cases deserve to be
+handled first, and said to the user:
+
+- The class is referenced from the `default` layout handle (a block class or a
+  ViewModel argument in `default.xml`): it is instantiated on every page.
+- A getter calls `SessionFactory::create()` (or another heavy factory) each
+  time it runs. If the template or the callers call that getter several times
+  per page, keep the created object in a property.
+
 ## Check
 Re-run the check. On a Magento install: `bin/magento setup:di:compile`.
 

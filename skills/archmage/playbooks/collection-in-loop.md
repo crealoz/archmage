@@ -81,6 +81,15 @@ foreach ($skus as $sku) {
 }
 ```
 
+## Also look for: saves inside a storefront loop
+No rule reports this, but it sits next to the pattern above. In a frontend
+controller or a class it calls, a repository or model `save()` on a catalog
+entity inside a loop (once per cart line, per product, per row of a form)
+writes to the database, triggers indexers and cache invalidation on every
+iteration, during a customer request. If you see it while fixing a load in a
+loop, mention it: collect the changes and save once after the loop, or move
+the work to a queue consumer.
+
 ## Integrity check
 - Re-run the check to confirm cleared.
 - Add a unit test asserting query count using Magento's `Query\Log` or the
