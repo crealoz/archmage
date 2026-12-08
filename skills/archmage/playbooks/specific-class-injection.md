@@ -1,6 +1,6 @@
 ---
 processor: SpecificClassInjection
-rules: collectionMustUseFactory, repositoryMustUseInterface, modelUseApiInterface, specificClassInjection, statefulModelInjection, resourceModelInjection, blockInjection
+rules: collectionMustUseFactory, repositoryMustUseInterface, modelUseApiInterface, specificClassInjection, statefulModelInjection, statefulBuilderInjection, resourceModelInjection, noResourceModelInjection, blockInjection
 file_type: php
 sponsors_fixer: partly
 ---
@@ -16,8 +16,19 @@ Constructor injection of a class that should not be injected directly:
 - A concrete model instead of its API data interface → `modelUseApiInterface`
 - A `Magento\…\ResourceModel` (internal layer; consumers should use the
   repository) → `resourceModelInjection`
-- A stateful model that should be created per-use via factory →
-  `statefulModelInjection` / `specificClassInjection`
+- A model extending `AbstractModel`, which holds state and should be created
+  per-use via factory → `statefulModelInjection`
+- A stateful framework builder (`FilterBuilder`, `FilterGroupBuilder`,
+  `SortOrderBuilder`) instead of its factory → `statefulBuilderInjection`
+- Any other concrete class → `specificClassInjection`. When the injected class
+  is part of the scanned code, the finding is graded by its `implements`
+  clause:
+  - it implements a service interface: reported, and the message names the
+    interface to inject;
+  - it declares no interface: reported as low. There is nothing else to inject;
+  - it implements only a marker or generic interface (`ArgumentInterface`,
+    `OptionSourceInterface`, `Option\ArrayInterface`): not reported. ViewModels
+    and option sources are injected as concrete classes.
 - A Block class (`…\Block\…`) injected into a controller, a UI component,
   another block or any other class → `blockInjection`. A Block belongs to the
   layout and carries rendering state; injected through DI it is created
@@ -27,9 +38,11 @@ Constructor injection of a class that should not be injected directly:
 | Rule | Change |
 |---|---|
 | `collectionMustUseFactory` | Replace the `...\Collection $coll` parameter with `...\CollectionFactory $collFactory`; replace each use with `$this->collFactory->create()`. |
-| `repositoryMustUseInterface` | Retype `Vendor\...\FooRepository` to `Vendor\...\Api\FooRepositoryInterface`. |
+| `repositoryMustUseInterface` | Retype `Vendor\...\FooRepository` to `Vendor\...\Api\FooRepositoryInterface`. For a repository under `Model\ResourceModel` (e.g. `Magento\Customer\Model\ResourceModel\CustomerRepository`), the interface is directly under `Api\`: `Magento\Customer\Api\CustomerRepositoryInterface`. |
 | `modelUseApiInterface` | Retype the concrete model to its `...\Api\Data\...Interface`. |
-| `specificClassInjection` / `statefulModelInjection` | Inject the model's `Factory`; call `->create()` where a fresh instance is needed. |
+| `statefulModelInjection` | Inject the model's `Factory`; call `->create()` where a fresh instance is needed. |
+| `statefulBuilderInjection` | Inject `FooBuilderFactory` and call `$this->fooBuilderFactory->create()` at the start of each method that builds a filter, a filter group or a sort order. |
+| `specificClassInjection` | If the message names an interface, retype the argument to it. If the class declares no interface, leave the injection unless the class needs to be substituted; then extract an interface and add a `preference`. |
 | `blockInjection` | Move the methods the consumer calls on the Block to a ViewModel (or a plain service class) and inject that in both places. To render a block from PHP, create it through the layout: `$layout->createBlock(Foo::class)`. |
 | `resourceModelInjection` / `noResourceModelInjection` | Use the repository (or a collection factory) instead of the resource model, and update the call sites. |
 

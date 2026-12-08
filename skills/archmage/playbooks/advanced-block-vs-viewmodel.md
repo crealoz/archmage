@@ -1,6 +1,6 @@
 ---
 processor: AdvancedBlockVsViewModel
-rules: thisToBlock, advancedBlockVsVM
+rules: thisToBlock, advancedBlockVsVM, dataCrunchInPhtml
 file_type: phtml
 sponsors_fixer: partly
 ---
@@ -13,7 +13,7 @@ The processor inspects `.phtml` templates for two distinct anti-patterns:
 1. **`thisToBlock`** — template uses `$this->` instead of `$block->`. `$this`
    refers to the block instance only because Magento sets it that way; the
    convention is `$block`.
-2. **`advancedBlockVsVM`** — template performs heavy logic (loops with
+2. **`advancedBlockVsVM`** / **`dataCrunchInPhtml`** — template performs heavy logic (loops with
    computation, repeated DB calls, conditionals stacked >3 deep) that should
    live in a ViewModel. Needs a design decision; no mechanical fix.
 
@@ -59,6 +59,13 @@ template:
    ```
 5. Verify: unit-test the ViewModel methods (cheap — pure PHP), render the
    template, re-run the check to confirm the hit count dropped.
+
+## Edge cases
+- Getting the ViewModel itself is not data crunch: `$block->getViewModel()`,
+  `$block->getData('view_model')`, or `getData()` with any key ending in
+  `view_model` / `viewModel` (`attachment_view_model`). EasyAudit 2.0.0 only
+  recognises the exact key `view_model`; a finding on a prefixed key is a
+  false positive on that version.
 
 ## When there are very many of these
 "Potential Data Crunch in Template" can produce thousands of findings on a

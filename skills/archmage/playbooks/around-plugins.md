@@ -31,6 +31,16 @@ No `di.xml` change is needed: the plugin class and its declaration stay the same
 ## Edge cases
 - `$proceed()` wrapped in `try/catch`, called conditionally, or called more than
   once is a real around plugin. Leave it.
+- A plugin that returns its own result on one branch without calling
+  `$proceed()`, and calls it on the other, is a real around plugin too. A
+  before plugin cannot skip the original method:
+
+  ```php
+  if ($quote->getData('custom_flag')) {
+      return $this->buildOwnResult();   // $proceed is skipped
+  }
+  return $proceed($request);
+  ```
 - If `$proceed()` is never called, the plugin replaces the original method on
   purpose. Leave it and say so.
 

@@ -9,7 +9,9 @@ sponsors_fixer: no
 
 ## When this fires
 A layout XML block has `cacheable="false"`. This **disables Full Page Cache
-for the entire page** that includes the block. Often added defensively without
+for the entire page** that includes the block. The finding is high when the
+layout handle is served to every visitor from Full Page Cache (`default`,
+`catalog_*`, `catalogsearch_*`, `cms_*`) and low on other handles. Often added defensively without
 a real per-request dynamic component.
 
 ## Workflow

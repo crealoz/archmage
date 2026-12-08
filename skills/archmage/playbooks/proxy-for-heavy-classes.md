@@ -9,9 +9,21 @@ sponsors_fixer: yes
 # ProxyForHeavyClasses
 
 ## When this fires
-A class injects a "heavy" dependency (Session, Collection, ResourceModel) in
-its constructor without a `\Proxy`. Heavy deps loaded eagerly at every request
-slow boot time across the whole area.
+A class injects a "heavy" dependency in its constructor without a `\Proxy`:
+any `…Session` class, or a class from EasyAudit's heavy-class list. Heavy deps
+loaded eagerly at every request slow boot time across the whole area.
+Collections are not in scope here: they need a factory, not a proxy (see
+[`specific-class-injection.md`](specific-class-injection.md)).
+
+Not reported, because the class is only instantiated to run and always uses
+its dependencies:
+- controllers, including one that extends an intermediate class of the module
+  (`Download extends AbstractController extends Action`);
+- cron job classes, declared as `instance` of a `<job>` in a `crontab.xml`.
+  Cron also runs under the CLI, where no PHP session is started.
+
+Console commands are not exempt: see
+[`no-proxy-in-commands.md`](no-proxy-in-commands.md).
 
 ## Fix by hand
 In the consumer module's `etc/di.xml`, pass a proxy for the heavy argument:
@@ -32,6 +44,13 @@ not change; Magento generates the `Proxy` class.
 - If the dependency is an interface, proxy the concrete class behind it.
 - If the consumer uses the dependency on every request (a block or view model
   that always renders), a proxy gains nothing. Leave it and say so.
+- Being in the admin area is not such a case. `Magento\Backend\Model\Session`
+  is already loaded by the admin action context, but a service that injects it
+  can be instantiated elsewhere (cron, CLI, web API). Magento core declares
+  `Magento\Backend\Model\Session\Proxy` for its own services; do the same.
+- EasyAudit 2.0.0 does not see a proxy that is correctly declared
+  (crealoz/easyaudit-cli#16). If the proxy is in `di.xml` with the right
+  argument name, the finding is a false positive on that version.
 
 ## Check
 Re-run the check. On a Magento install: `bin/magento setup:di:compile`.

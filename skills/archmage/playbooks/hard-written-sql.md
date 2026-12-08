@@ -13,9 +13,11 @@ Raw SQL in PHP — `$connection->query("SELECT … FROM …")`,
 `$connection->query("INSERT INTO …")`, etc. Multiple sub-rules
 (`-select`, `-insert`, `-update`, `-delete`, `-join`).
 
-This is also a **security finding**: raw SQL is the dominant source of SQL
-injection in Magento extensions. Even when current usage is safe, the next
-maintainer adding a `WHERE name = '$input'` is one keystroke away from a CVE.
+This is also a **security finding** when a value is concatenated into the
+query: raw SQL is the dominant source of SQL injection in Magento extensions.
+A query built only from constants and `getTableName()` results is not
+injectable today, but the next maintainer adding a `WHERE name = '$input'` is
+one keystroke away from a CVE.
 
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
