@@ -21,6 +21,21 @@ Replace `count($collection)` or `sizeof($collection)` with
 - If the code needs the number of items *already loaded* (after filters applied
   in PHP, or after the collection was modified in memory), `getSize()` gives a
   different answer because it asks the database. Keep `count()` there and say so.
+- If the same collection is iterated afterwards in the same function
+  (`foreach ($collection as …)`, or `$collection->getItems()`), keep `count()`
+  and say so. `count()` loads the collection and the loop reuses the loaded
+  items; `getSize()` would add a `SELECT COUNT(*)` query and save nothing:
+
+  ```php
+  if ($collection->count()) {          // loads the collection
+      foreach ($collection as $item) { // reuses what is loaded
+      }
+  }
+  ```
+
+  Recent EasyAudit versions no longer report this case. Older ones do, and so
+  may the sponsors fixer: discard a generated patch that replaces `count()` on
+  a collection iterated in the same function.
 - Arrays and other non-collection values: the rule does not apply. Leave them.
 
 ## Check
