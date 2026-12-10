@@ -30,6 +30,9 @@ else changes.
   class, look for subclasses: `grep -rn "extends <ClassName>" <project> --include=*.php`.
   If there are any, update their constructors in the same change, or stop and
   ask. Treat a class marked `@api` as a public contract.
+- **Line 1**: on EasyAudit 2.1.0 and older, a call written over two lines
+  (`getInstance()` then `->get(X::class)` on the next line) is reported on
+  line 1 of the file. The finding is right; search the file for `getInstance`.
 - **Static methods** have no constructor: pass the dependency as an argument, or
   make the method non-static.
 - **Circular dependencies**: inject a `\Proxy` (see
@@ -43,6 +46,14 @@ else changes.
   `parent::__construct(...)` call. If some do not pass the argument, fix those
   subclasses in the same change, then remove the fallback. Say how many
   subclasses relied on it.
+
+  Since 2.2.0 EasyAudit does the first pass and says it in the message:
+  "This fallback is live: N of M subclass(es) … do not pass $x" or "No
+  subclass in the scanned code relies on this fallback: it is dead code
+  there". Its limits: direct subclasses only, positional arguments only, and
+  only classes in the scanned path. So "dead code" is not a proof when the
+  class is extended in `vendor/`, by a grandchild, or with named arguments:
+  run the `grep` above on the whole project before removing the fallback.
 
 ## Check
 `php -l` on the file, re-run the check, and run the unit tests: this edit

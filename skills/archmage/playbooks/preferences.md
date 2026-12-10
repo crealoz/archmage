@@ -12,6 +12,21 @@ Two `<preference for="X" type="…"/>` nodes target the same interface/class —
 either across multiple `di.xml` files (most common), or in the same file. The
 last-loaded preference wins; the others are dead config.
 
+## How to confirm
+EasyAudit groups the `<preference for="X">` nodes by area (the folder of the
+`di.xml`: `etc/`, `etc/frontend/`, `etc/adminhtml/`…) and reports two or more
+in the same area. A global preference and an area one for the same interface
+are not reported.
+
+1. Open each `di.xml` listed in the finding and check both nodes are there and
+   not commented out.
+2. Check both modules are enabled in `app/etc/config.php`. A preference in a
+   disabled module is never loaded: the duplicate does not exist at run time.
+   Say so; the cleanup is to remove that module (see
+   [`unused-modules.md`](unused-modules.md)).
+3. Both loaded: the finding is real. The one that wins is in the module loaded
+   last (`<sequence>` in `module.xml`, then the order of `config.php`).
+
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
 finding:

@@ -16,8 +16,10 @@ extensionOfAbstractMethod	payment-interface-use-audit.md
 getWriteAntipattern	get-write-antipattern.md
 helpers	helpers.md
 helpersInsteadOfViewModels	helpers.md
+highFrequencyObserver	high-frequency-observer.md
 indexerCircular	indexer-circular.md
 inline_styles	inline-styles.md
+magento-version-security	magento-version-security.md
 magento.code.hard-written-sql-delete	hard-written-sql.md
 magento.code.hard-written-sql-insert	hard-written-sql.md
 magento.code.hard-written-sql-join	hard-written-sql.md
@@ -28,9 +30,12 @@ magento.code.useless-object-manager-import	use-of-object-manager.md
 magento.di.global-area-scope	di-area-scope.md
 magento.performance.collection-in-loop	collection-in-loop.md
 magento.performance.count-on-collection	count-on-collection.md
+magento.performance.save-in-loop	collection-in-loop.md
 magento.template.inline-style-attribute	inline-styles.md
 magento.template.inline-style-block	inline-styles.md
+magento.template.unescaped-output	unescaped-output.md
 magentoFrameworkPlugin	magento-framework-plugin.md
+missingForeignKey	missing-foreign-key.md
 modelUseApiInterface	specific-class-injection.md
 moveToAreaScope	di-area-scope.md
 noProxyUsedForHeavyClasses	proxy-for-heavy-classes.md
@@ -52,3 +57,4 @@ unusedModules	unused-modules.md
 useCacheable	cacheable.md
 useEscaper	deprecated-escaper-usage.md
 use_of_registry	use-of-registry.md
+xmlSchemaValidation	xml-schema-validation.md

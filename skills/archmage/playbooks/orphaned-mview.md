@@ -13,6 +13,21 @@ where the table or column is not defined in any `db_schema.xml`. Mview will
 either fail to attach the trigger or the trigger will reference a non-existent
 column at runtime.
 
+## How to confirm
+EasyAudit looks for the table and the column in the `db_schema.xml` files of
+the scanned path, and in a built-in list of Magento core tables.
+
+1. Search every `db_schema.xml` of the project:
+   `grep -rn 'name="<table>"' --include=db_schema.xml app vendor`.
+2. Table declared by a module that was not scanned and that is not core:
+   false positive of the scan scope.
+3. Table created by a legacy setup script: search `Setup/` for
+   `newTable(` or `getTable('<table>')`. The table exists in the database, so
+   the trigger attaches; the finding is real as a migration to do (Option C),
+   not as a broken subscription.
+4. For a column finding, open the `<table>` node and compare `entity_column`
+   with the `<column name="…">` entries, letter for letter.
+
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
 finding:

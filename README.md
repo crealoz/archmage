@@ -13,7 +13,7 @@ Magento 2, Adobe Commerce and Mage-OS. Free, MIT. Works in any agent harness.
 
 | | |
 |---|---|
-| **A skill** (`skills/archmage/`) | How to check a change, and 29 playbooks: what each rule looks for and how to fix it by hand. |
+| **A skill** (`skills/archmage/`) | How to check a change, and 34 playbooks: what each rule looks for and how to fix it by hand. |
 | **A hook** (`hooks/`, Claude Code) | At the end of each turn, checks the Magento files the agent edited and sends findings back to it. |
 | **An agent** (`agents/archmage-remediate.md`) | For the other job: cleaning up an existing module rule by rule. |
 
@@ -44,7 +44,8 @@ the agent, not a proof. It is good on the handful of files of one task.
 
 **With EasyAudit.** [EasyAudit](https://github.com/crealoz/easyaudit-cli) is a free static
 analyzer that runs these rules exactly, with no Magento install. When Archmage finds it, the hook
-runs it and reports only the findings on the lines the agent just changed. Same result every
+runs it and sends the agent back for the findings on the lines it just changed, each with the
+level EasyAudit gives it (`error`, `warning`, `note`). Same result every
 time, and no tokens spent on detection. Archmage looks for it in this order and never installs
 or downloads anything itself:
 
@@ -77,10 +78,33 @@ required.
 | `ARCHMAGE_EASYAUDIT` | Full command used to run EasyAudit, for example `php /opt/easyaudit.phar`. |
 | `ARCHMAGE_HOOK=off` | Turns the hook off. The skill and playbooks remain. |
 
+### Project profile
+
+A project can record what it decided in `var/archmage/profile.json`, read by the hook and by the
+skill:
+
+```json
+{
+  "disabled_rules": ["inline_styles"],
+  "accepted": [
+    {"rule": "useCacheable", "file": "app/code/Acme/Shop/view/frontend/layout/default.xml",
+     "reason": "this page is never served by Full Page Cache", "by": "Jane Doe", "date": "2026-12-10"}
+  ]
+}
+```
+
+A disabled rule is no longer checked. An accepted entry covers every finding of that rule in that
+file (path relative to the project root). The agent only writes to this file when you ask.
+
+`var/` is normally not tracked by git, so the profile stays on your machine: your team and your CI
+do not see it. If git does not ignore the file, Archmage warns you at the start of the session.
+
 ## What it will not do
 
-- **Report old findings for a small edit.** Findings on lines the agent did not change are
-  counted in one line and left alone.
+- **Send the agent back for old findings.** Findings in an edited file, on lines the agent did
+  not change, are listed in one line and left alone. When they are the only ones, that line goes
+  to you and not to the agent: a finding EasyAudit places on another line than its cause is
+  visible, but it does not send the agent back to work.
 - **Catch a problem that shows up in a file nobody edited.** If the agent deletes a class and a
   `crontab.xml` elsewhere still points at it, the finding sits on the untouched `crontab.xml`
   and the hook does not report it. A full EasyAudit scan in CI does.

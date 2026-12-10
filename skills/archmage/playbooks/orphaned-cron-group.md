@@ -12,6 +12,17 @@ A `<job>` in `crontab.xml` declares `group="vendor_custom"` but no
 `cron_groups.xml` defines that group. The job will be filed under no schedule
 and never run.
 
+## How to confirm
+EasyAudit knows the groups `default` and `index`, and the ones declared in a
+`cron_groups.xml` **of the scanned path**.
+
+1. Search every `cron_groups.xml` of the project:
+   `grep -rn '<group id="<group>"' --include=cron_groups.xml app vendor`.
+2. Declared by a module that was not scanned (for example `consumers`, from
+   `Magento_MessageQueue`): false positive of the scan scope.
+3. Declared nowhere: the finding is real. Check the spelling against the groups
+   that do exist before creating a new one.
+
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
 finding, pick one of:

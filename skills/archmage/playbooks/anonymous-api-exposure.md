@@ -12,6 +12,17 @@ A `webapi.xml` route declares `<resource ref="anonymous"/>` and has **no
 preceding `<!-- justification: … -->` comment**. Anonymous access without a
 written rationale is the single most common source of unintended public APIs.
 
+## How to confirm
+Open the `webapi.xml` at the reported line.
+
+1. The `<route>` has `<resource ref="anonymous"/>` among its `<resources>`.
+2. There is no XML comment in the three lines above the `<route>` line.
+   EasyAudit accepts any comment there, whatever it says: a comment four lines
+   up, or inside the `<route>`, does not count, and the finding is real.
+3. Open the service method. If it only returns public catalog or CMS data, the
+   route is a candidate for Option B. If it reads or writes customer, order or
+   quote data from an id passed in the URL, it is an exposure: Option A.
+
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
 finding:

@@ -20,6 +20,23 @@ A plugin on a base class is inherited: every subclass gets its own interceptor,
 including classes that have no plugin of their own. Option A below is the fix
 to prefer there.
 
+## How to confirm
+EasyAudit reports every `<type>` that has a `<plugin>` child and whose name
+contains `Magento\Framework`. It does not read the plugin node.
+
+1. Open the `di.xml` at the reported line. If the node is
+   `<plugin name="…" disabled="true"/>`, it switches off a plugin declared
+   elsewhere and adds no interception: false positive.
+2. Otherwise open the plugin class and note which methods it intercepts
+   (`before*`, `after*`, `around*`).
+3. Search where the intercepted method is called. A method on the path of
+   every request (`ActionInterface::execute`, `ResponseInterface::sendResponse`,
+   a base class's `load` or `save`) is the case the rule is about. A method
+   only called from a console command or an admin screen costs little at run
+   time; the finding stands, but say that the impact is not measured.
+4. On EasyAudit 2.1.0 and older, a finding on Magento's own `app/etc/di.xml`
+   is a false positive (fixed in 2.2.0). Never edit that file.
+
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
 finding, in order of preference:

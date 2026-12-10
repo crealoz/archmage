@@ -1,11 +1,19 @@
 # Known false positives, by EasyAudit version
 
-Check the version first: `<easyaudit> --version`. Every case in the first table
-is fixed in EasyAudit CLI 2.1.0. On an older version, the first advice is to
-upgrade; until then, use the test in the last column to recognise the false
+Check the version first: `<easyaudit> --version`. Every case in the first two
+tables is fixed in the EasyAudit CLI version named in its title. On an older
+version, the first advice is to upgrade; until then, use the test in the last column to recognise the false
 positive, and say which issue it is.
 
 Issue numbers are in `crealoz/easyaudit-cli`.
+
+## Fixed in 2.2.0
+
+| Rule | False positive on 2.1.0 and earlier | Issue | How to recognise it |
+|---|---|---|---|
+| `sameModulePlugin`, `magentoFrameworkPlugin` | Magento's own `app/etc/di.xml` is reported (`ExecuteCommitCallbacks` on `Magento\Framework\DB\Adapter\AdapterInterface`). | #40 | The file is `app/etc/di.xml` at the project root. Never edit it. |
+| `replaceObjectManager` and every rule matching code over several lines | The detection is right, the line is not: a match that spans two lines is reported on line 1. | #39 | The finding is on line 1. Search the file for the pattern the message names (`getInstance`, the class). |
+| any rule, merged entries | Detections on consecutive lines merged into one entry repeat the same message once per detection. | #41 | Not a false positive: the text is repeated, the finding is one entry. |
 
 ## Fixed in 2.1.0
 
@@ -27,13 +35,30 @@ an unproxied dependency of a command whose constructor has no `$name`
 parameter, once the other dependencies had a proxy (#17). After an upgrade,
 new findings of that rule on unchanged code are expected.
 
-## Still open in 2.1.0
+## Still open in 2.2.0
 
 These need your judgement. The playbook of each rule says how to decide.
 
 | Rule | Limit | Where to look |
 |---|---|---|
 | `specificClassInjection` | A core or third-party class outside the scanned code is reported as medium, "manual verification recommended": EasyAudit cannot know whether an interface exists. | "Classes outside the scanned code" in [`specific-class-injection.md`](playbooks/specific-class-injection.md) |
-| `magento.code.hard-written-sql-*` | The rule matches SQL text. It cannot tell an injectable query from one built only from constants and `getTableName()` (#28). | "Read the query before choosing the fix" in [`hard-written-sql.md`](playbooks/hard-written-sql.md) |
+| `magento.code.hard-written-sql-*` | The rule matches SQL text. It cannot tell an injectable query from one built only from constants and `getTableName()` (#28). Fixed in 2.2.0 for `SELECT`, which is then graded medium in that case; the other sub-rules are not graded. | "Read the query before choosing the fix" in [`hard-written-sql.md`](playbooks/hard-written-sql.md) |
 | `useCacheable` | Severity follows the name of the layout handle only. A handle merged into a public page through `<update handle>` is not followed. | "Does the page use Full Page Cache at all?" in [`cacheable.md`](playbooks/cacheable.md) |
 | `dataCrunchInPhtml` | `$block->getFormKey()` is reported although it returns a security token, not business data. Debatable; not decided. | — |
+
+## Added in 2.2.0
+
+Four rules do not exist in 2.1.0 or older: `magento.template.unescaped-output`,
+`magento.performance.save-in-loop`, `missingForeignKey` and
+`highFrequencyObserver`. No finding of these rules on an older version means
+the rule did not run, not that the code is clean. After an upgrade, findings
+of these rules on unchanged code are expected.
+
+Three of them report on a name or a text pattern and need your judgement on
+every finding; each playbook's "How to confirm" says how:
+
+| Rule | Limit | Where to look |
+|---|---|---|
+| `magento.template.unescaped-output` | A method that returns safe HTML is reported unless its name contains `Html`. | [`unescaped-output.md`](playbooks/unescaped-output.md) |
+| `missingForeignKey` | Goes by the column name (`*_id`) and type. An identifier from another system, or a column that refers to several tables, is reported. | [`missing-foreign-key.md`](playbooks/missing-foreign-key.md) |
+| `highFrequencyObserver` | An inventory: every observer on a frequent event is listed, cheap or not. | [`high-frequency-observer.md`](playbooks/high-frequency-observer.md) |

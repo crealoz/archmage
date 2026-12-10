@@ -27,32 +27,155 @@ class Old
 PHP
 git -C "$TMP/proj" init -q && git -C "$TMP/proj" add -A && git -C "$TMP/proj" -c user.email=t@t -c user.name=t commit -qm base
 
+echo "== playbooks and rules.tsv"
+# The hook parses these: an error here breaks nothing visible, the playbook just drops out of the checks.
+python3 - "$ROOT/skills/archmage" <<'PY' || fail "playbooks and rules.tsv do not agree"
+import os, re, sys
+skill = sys.argv[1]
+errors, rules = [], {}
+for number, line in enumerate(open(os.path.join(skill, "rules.tsv"), encoding="utf-8"), 1):
+    parts = line.rstrip("\n").split("\t")
+    if len(parts) != 2 or not all(parts):
+        errors.append("rules.tsv:%d: expected <rule id><tab><playbook>" % number)
+        continue
+    rules[parts[0]] = parts[1]
+names = sorted(name for name in os.listdir(os.path.join(skill, "playbooks")) if name.endswith(".md"))
+for playbook in sorted(set(rules.values()) - set(names)):
+    errors.append("rules.tsv: %s does not exist" % playbook)
+for name in names:
+    text = open(os.path.join(skill, "playbooks", name), encoding="utf-8").read()
+    kinds = re.search(r"^file_type: (.+)$", text, re.M)
+    if not kinds or not {k.strip() for k in kinds.group(1).split(",")} <= {"php", "phtml", "html", "di", "xml", "composer"}:
+        errors.append("%s: file_type must list php, phtml, html, di, xml or composer" % name)
+    if "\n## When this fires\n" not in text:
+        errors.append("%s: no '## When this fires' section" % name)
+    listed = re.search(r"^rules: (.+)$", text, re.M)
+    for rule in (listed.group(1).split(",") if listed else []):
+        if rules.get(rule.strip()) != name:
+            errors.append("%s: rule %s is not mapped to it in rules.tsv" % (name, rule.strip()))
+    if name not in rules.values():
+        errors.append("%s: no rule in rules.tsv points at it" % name)
+print("\n".join(errors))
+sys.exit(1 if errors else 0)
+PY
+echo "OK"
+
 echo "== playbook mode (no EasyAudit)"
-export PATH="/usr/bin:/bin"; unset ARCHMAGE_EASYAUDIT || true
+# Hide any EasyAudit of the machine, keep the python3 in use (CI picks one per job).
+export PATH="$(dirname "$(command -v python3)"):/usr/bin:/bin"; unset ARCHMAGE_EASYAUDIT || true
+command -v easyaudit easyaudit.phar >/dev/null 2>&1 && fail "an easyaudit is on the reduced PATH: playbook mode cannot be tested"
 hook record <<< "{\"session_id\":\"a\",\"tool_input\":{\"file_path\":\"$TMP/proj/notes.txt\"}}"
 [ -z "$(hook after-edit <<< '{"session_id":"a"}')" ] || fail "a non-Magento edit must not trigger the hook"
 hook record <<< "{\"session_id\":\"a\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
 [ "$(hook after-edit <<< '{"session_id":"a"}' | field decision)" = "block" ] || fail "a Magento edit must ask for a self-check"
 [ -z "$(hook after-edit <<< '{"session_id":"a","stop_hook_active":true}')" ] || fail "the reminder must not repeat"
+# A Knockout template is checked against the html playbooks only; other .html files are not Magento code.
+KO="$TMP/proj/app/code/Acme/Shop/view/frontend/web/template/box.html"; mkdir -p "$(dirname "$KO")"; echo '<div/>' > "$KO"
+mkdir -p "$TMP/proj/app/code/Acme/Shop/view/frontend/email"; echo '<p/>' > "$TMP/proj/app/code/Acme/Shop/view/frontend/email/mail.html"
+hook record <<< "{\"session_id\":\"h\",\"tool_input\":{\"file_path\":\"$TMP/proj/app/code/Acme/Shop/view/frontend/email/mail.html\"}}"
+[ -z "$(hook after-edit <<< '{"session_id":"h"}')" ] || fail "an email template must not trigger the hook"
+hook record <<< "{\"session_id\":\"h\",\"tool_input\":{\"file_path\":\"$KO\"}}"
+OUT="$(hook after-edit <<< '{"session_id":"h"}')"
+echo "$OUT" | grep -q '\[inline-styles.md\]' || fail "a Knockout template must be checked for inline styles"
+echo "$OUT" | grep -q '\[around-plugins.md\]' && fail "a Knockout template must not get the PHP playbooks"
+echo "OK"
+
+echo "== project profile"
+PROFILE="$TMP/proj/var/archmage/profile.json"; mkdir -p "$(dirname "$PROFILE")"
+hook record <<< "{\"session_id\":\"p\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
+hook after-edit <<< '{"session_id":"p"}' | grep -q '\[around-plugins.md\]' || fail "the checklist must name the around-plugins playbook"
+# Every rule of a playbook disabled: the playbook leaves the checklist.
+python3 - "$ROOT/skills/archmage/rules.tsv" > "$PROFILE" <<'PY'
+import json, sys
+rules = [line.split("\t")[0] for line in open(sys.argv[1]) if line.rstrip("\n").endswith("\taround-plugins.md")]
+print(json.dumps({"disabled_rules": rules, "accepted": []}))
+PY
+hook record <<< "{\"session_id\":\"p\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
+OUT="$(hook after-edit <<< '{"session_id":"p"}')"
+echo "$OUT" | grep -q '\[around-plugins.md\]' && fail "a playbook whose rules are all disabled must leave the checklist"
+echo "$OUT" | grep -q 'aroundToAfterPlugin' || fail "the disabled rules must be named"
+# The profile sits in var/: warn while git does not ignore it, and when it is not valid.
+hook session-start <<< '{}' | field systemMessage | grep -q 'not ignored by git' || fail "a profile git does not ignore must raise a warning"
+echo 'var/' > "$TMP/proj/.gitignore"
+hook session-start <<< '{}' | field systemMessage | grep -q 'not ignored by git' && fail "an ignored profile must not raise a warning"
+echo '{"disabled_rules": "all"}' > "$PROFILE"
+hook session-start <<< '{}' | field systemMessage | grep -q 'is not valid' || fail "a profile that is not valid must raise a warning"
+rm -f "$PROFILE"
+echo "OK"
+
+echo "== scan summary"
+SUM="$ROOT/skills/archmage/summarize.py"
+echo '{"runs":[{"results":[{"ruleId":"a","level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"x.php"}}}]},{"ruleId":"a","level":"error"},{"ruleId":"b","level":"note"}]}]}' > "$TMP/r.sarif"
+python3 "$SUM" "$TMP/r.sarif" | grep -Eq '^a \[error\] +2 +2$' || fail "the summary must count SARIF results by rule and level"
+echo '{"0":{"ruleId":"a","files":[{"file":"/p/x.php","severity":"high","count":3},{"file":"/p/y.php","severity":"low"}]},"metadata":{}}' > "$TMP/r.json"
+python3 "$SUM" "$TMP/r.json" | grep -q '^2 entries, 4 detections$' || fail "the summary must add the count of merged JSON entries"
 echo "OK"
 
 if [ -n "${EASYAUDIT_CMD:-}" ]; then
   echo "== EasyAudit mode"
+  # A rule added to the CLI needs a playbook. Checked from the CLI source when EASYAUDIT_CMD points at a checkout:
+  # the literal 'ruleId' of every class under src/Core/Scan (processors, the sponsors ones in Processor/Sponsor,
+  # and checks outside Processor/ such as the version check), or the getIdentifier() of a processor that has
+  # none. Rule ids built at run time (hard-written-sql-<type>) are not seen.
+  EA_SRC="$(dirname "$(dirname "${EASYAUDIT_CMD##* }")")/src/Core/Scan"
+  if [ -d "$EA_SRC" ]; then
+    python3 - "$EA_SRC" "$ROOT/skills/archmage/rules.tsv" <<'PY' || fail "EasyAudit has rule ids without a playbook in rules.tsv"
+import glob, re, sys
+mapped = {line.split("\t")[0] for line in open(sys.argv[2], encoding="utf-8")}
+missing = set()
+for path in glob.glob(sys.argv[1] + "/**/*.php", recursive=True):
+    text = open(path, encoding="utf-8").read()
+    ids = re.findall(r"'ruleId'\s*=>\s*'([^']+)'", text) \
+        or re.findall(r"function getIdentifier\(\): string\s*\{\s*return '([^']+)'", text)
+    missing |= set(ids) - mapped
+print(" ".join(sorted(missing)))
+sys.exit(1 if missing else 0)
+PY
+  fi
   export PATH="$PATH:/usr/local/bin:$(dirname "$(command -v php 2>/dev/null || echo /usr/bin/php)")" ARCHMAGE_EASYAUDIT="$EASYAUDIT_CMD"
+  # The hook hides a failed scan from the session; here it must show.
+  (cd "$TMP/proj" && $EASYAUDIT_CMD scan "$TMP/proj" --format=sarif --output="$TMP/check.sarif" > "$TMP/scan.log" 2>&1) || true
+  [ -s "$TMP/check.sarif" ] || { tail -20 "$TMP/scan.log"; fail "EasyAudit wrote no report: see its output above"; }
   # An edit elsewhere in a file that already has a finding: the old finding is not reported.
   printf '\n// a comment added at the end\n' >> "$OLD"
   hook record <<< "{\"session_id\":\"b\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
-  [ -z "$(hook after-edit <<< '{"session_id":"b"}')" ] || fail "an old finding on untouched lines must not be reported"
+  OUT="$(hook after-edit <<< '{"session_id":"b"}')"
+  if [ -z "$OUT" ]; then  # the hook swallows its errors: call it again without the guard to see why
+    hook record <<< "{\"session_id\":\"b\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
+    ls -la "$CLAUDE_PLUGIN_DATA"; cat "$CLAUDE_PLUGIN_DATA"/b.edits || true
+    python3 -c "import sys; sys.path.insert(0, '$ROOT/hooks'); import archmage_hook as h; h.after_edit({'session_id': 'b'})" || true
+    fail "the hook printed nothing after an edit"
+  fi
+  [ -z "$(echo "$OUT" | field decision)" ] || fail "an old finding on untouched lines must not send the agent back"
+  echo "$OUT" | field systemMessage | grep -q '1 finding(s) elsewhere' || fail "an old finding on untouched lines must be told to the user"
+  echo "$OUT" | field systemMessage | grep -q 'Old.php: \[aroundToAfterPlugin, warning\] line 6' || fail "findings elsewhere must be grouped by file"
+  # The line of an old finding reformatted: the finding was in HEAD already, it is not the agent's.
+  cp "$OLD" "$TMP/old.php"
+  sed -i.bak 's/aroundGetName(\$subject, callable \$proceed)/aroundGetName( $subject, callable $proceed )/' "$OLD" && rm -f "$OLD.bak"
+  hook record <<< "{\"session_id\":\"r\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
+  OUT="$(hook after-edit <<< '{"session_id":"r"}')"
+  [ -z "$(echo "$OUT" | field decision)" ] || fail "a finding already in HEAD must not send the agent back when its line is touched"
+  echo "$OUT" | field systemMessage | grep -q 'aroundToAfterPlugin' || fail "a finding already in HEAD must still be told to the user"
+  cp "$TMP/old.php" "$OLD"
   # A new around plugin on new lines: reported, with its playbook.
   NEW="$TMP/proj/app/code/Acme/Shop/Plugin/Fresh.php"
   sed 's/class Old/class Fresh/' "$OLD" > "$NEW"
   hook record <<< "{\"session_id\":\"c\",\"tool_input\":{\"file_path\":\"$NEW\"}}"
   OUT="$(hook after-edit <<< '{"session_id":"c"}')"
-  echo "$OUT" | grep -q 'aroundToAfterPlugin' || fail "the new finding must be reported"
+  echo "$OUT" | grep -Eq '\[aroundToAfterPlugin, (error|warning|note)\]' || fail "the new finding must be reported with its level"
   echo "$OUT" | grep -q 'playbooks/around-plugins.md' || fail "the playbook must be named"
   # Fixed: the agent may stop.
   sed -i.bak 's/aroundGetName(\$subject, callable \$proceed)/afterGetName($subject, $result)/; s/        \$result = \$proceed();//' "$NEW" && rm -f "$NEW.bak"
   [ -z "$(hook after-edit <<< '{"session_id":"c","stop_hook_active":true}')" ] || fail "a fixed finding must let the agent stop"
+  # A finding the project accepted in its profile does not send the agent back.
+  KEPT="$TMP/proj/app/code/Acme/Shop/Plugin/Kept.php"
+  sed 's/class Old/class Kept/' "$OLD" > "$KEPT"
+  echo '{"accepted":[{"rule":"aroundToAfterPlugin","file":"app/code/Acme/Shop/Plugin/Kept.php","reason":"kept on purpose","by":"test"}]}' > "$PROFILE"
+  hook record <<< "{\"session_id\":\"d\",\"tool_input\":{\"file_path\":\"$KEPT\"}}"
+  [ -z "$(hook after-edit <<< '{"session_id":"d"}')" ] || fail "an accepted finding must not be reported"
+  rm -f "$PROFILE"
+  hook record <<< "{\"session_id\":\"d\",\"tool_input\":{\"file_path\":\"$KEPT\"}}"
+  [ "$(hook after-edit <<< '{"session_id":"d"}' | field decision)" = "block" ] || fail "without the profile the same finding must be reported"
   echo "OK"
 fi
 echo "ALL HOOK CHECKS PASSED"

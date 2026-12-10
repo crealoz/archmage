@@ -14,6 +14,21 @@ Two anti-patterns under one rule:
 2. **Helper called from `.phtml`** (`$block->helper('Vendor\Module\Helper\Data')`)
    — helpers in templates bypass the layout/ViewModel architecture.
 
+## Where to start
+Since 2.2.0 each finding ends with the size of the helper: "Size: N public
+method(s), N constructor dependencies, referenced by N other scanned file(s)",
+and the report lists the biggest and most referenced helpers first. Use it to
+order the work, not to judge it:
+
+- Many public methods and many references: a catch-all helper. Split it by
+  subject into several services or ViewModels, one consumer at a time. Do not
+  convert it in one change.
+- Few references: the cheap ones to finish first.
+- "Referenced by" counts the scanned files that contain the class name. A
+  helper used from `vendor/`, or from layout XML and `di.xml`, is referenced
+  more than the figure says: `grep -rn` the class name on the whole project
+  before deleting anything.
+
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
 finding:
