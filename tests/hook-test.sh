@@ -44,8 +44,9 @@ for playbook in sorted(set(rules.values()) - set(names)):
     errors.append("rules.tsv: %s does not exist" % playbook)
 for name in names:
     text = open(os.path.join(skill, "playbooks", name), encoding="utf-8").read()
-    if not re.search(r"^file_type: (php|phtml|di|xml|composer)$", text, re.M):
-        errors.append("%s: file_type must be php, phtml, di, xml or composer" % name)
+    kinds = re.search(r"^file_type: (.+)$", text, re.M)
+    if not kinds or not {k.strip() for k in kinds.group(1).split(",")} <= {"php", "phtml", "html", "di", "xml", "composer"}:
+        errors.append("%s: file_type must list php, phtml, html, di, xml or composer" % name)
     if "\n## When this fires\n" not in text:
         errors.append("%s: no '## When this fires' section" % name)
     listed = re.search(r"^rules: (.+)$", text, re.M)
@@ -68,6 +69,15 @@ hook record <<< "{\"session_id\":\"a\",\"tool_input\":{\"file_path\":\"$TMP/proj
 hook record <<< "{\"session_id\":\"a\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
 [ "$(hook after-edit <<< '{"session_id":"a"}' | field decision)" = "block" ] || fail "a Magento edit must ask for a self-check"
 [ -z "$(hook after-edit <<< '{"session_id":"a","stop_hook_active":true}')" ] || fail "the reminder must not repeat"
+# A Knockout template is checked against the html playbooks only; other .html files are not Magento code.
+KO="$TMP/proj/app/code/Acme/Shop/view/frontend/web/template/box.html"; mkdir -p "$(dirname "$KO")"; echo '<div/>' > "$KO"
+mkdir -p "$TMP/proj/app/code/Acme/Shop/view/frontend/email"; echo '<p/>' > "$TMP/proj/app/code/Acme/Shop/view/frontend/email/mail.html"
+hook record <<< "{\"session_id\":\"h\",\"tool_input\":{\"file_path\":\"$TMP/proj/app/code/Acme/Shop/view/frontend/email/mail.html\"}}"
+[ -z "$(hook after-edit <<< '{"session_id":"h"}')" ] || fail "an email template must not trigger the hook"
+hook record <<< "{\"session_id\":\"h\",\"tool_input\":{\"file_path\":\"$KO\"}}"
+OUT="$(hook after-edit <<< '{"session_id":"h"}')"
+echo "$OUT" | grep -q '\[inline-styles.md\]' || fail "a Knockout template must be checked for inline styles"
+echo "$OUT" | grep -q '\[around-plugins.md\]' && fail "a Knockout template must not get the PHP playbooks"
 echo "OK"
 
 echo "== project profile"

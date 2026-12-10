@@ -1,7 +1,7 @@
 ---
 processor: InlineStyles
 rules: inline_styles, magento.template.inline-style-attribute
-file_type: phtml
+file_type: phtml, html
 mapped_to: extractInlineStyles
 sponsors_fixer: yes
 ---
@@ -9,8 +9,10 @@ sponsors_fixer: yes
 # InlineStyles
 
 ## When this fires
-A `.phtml` template uses `style="..."` on an element, or contains a `<style>`
-block. Both violate Content Security Policy (CSP) and harm maintainability.
+A `.phtml` template, or a Knockout `.html` template (`web/template/`), uses
+`style="..."` on an element, or contains a `<style>` block. Both violate Content
+Security Policy (CSP) and harm maintainability. Email and PDF templates are not
+checked.
 
 ## Fix by hand
 1. Move each `style="..."` value into a class in the module's stylesheet

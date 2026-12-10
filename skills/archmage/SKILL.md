@@ -52,6 +52,7 @@ pattern in your change.
 | A payment method | `payment-interface-use-audit` |
 | A `.phtml` template | `unescaped-output`, `advanced-block-vs-viewmodel`, `deprecated-escaper-usage`, `inline-styles` |
 | `di.xml` | `di-area-scope`, `preferences`, `same-module-plugins`, `magento-framework-plugin`, `no-proxy-in-commands`, `proxy-for-heavy-classes` |
+| A Knockout `.html` template (`web/template/`) | `inline-styles` |
 | Layout XML | `cacheable` |
 | `crontab.xml`, `cron_groups.xml` | `cron-integrity`, `orphaned-cron-group` |
 | `webapi.xml` | `anonymous-api-exposure`, `get-write-antipattern` |

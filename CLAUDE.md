@@ -79,8 +79,9 @@ the hook standard-library only.
 
 The hook reads the playbooks, so their format is a contract, not just style:
 
-- Frontmatter `file_type:` must be one of `php`, `phtml`, `di`, `xml` (what `file_kind()` returns;
-  `di` means a file named `di.xml`), or `composer` for a project-wide rule on `composer.lock`
+- Frontmatter `file_type:` is one or more of `php`, `phtml`, `html`, `di`, `xml`, comma-separated
+  (what `file_kind()` returns; `di` means a file named `di.xml`, `html` a Knockout template under
+  `web/template/`), or `composer` for a project-wide rule on `composer.lock`
   that no edit causes: such a playbook never appears in a self-check, on purpose.
 - The heading `## When this fires` must exist verbatim; its first 420 characters become the
   checklist line in playbook mode, so the opening sentences must state the pattern on their own.

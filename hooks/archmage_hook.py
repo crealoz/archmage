@@ -20,7 +20,7 @@ import tempfile
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL_DIR = os.path.join(PLUGIN_ROOT, "skills", "archmage")
-MAGENTO_EXT = (".php", ".phtml", ".xml")
+MAGENTO_EXT = (".php", ".phtml", ".xml", ".html")
 SKIP_DIRS = ("/vendor/", "/generated/", "/var/", "/pub/static/", "/node_modules/", "/.git/")
 MAX_ROUNDS = 3        # EasyAudit re-checks per turn before letting the agent stop
 MAX_LISTED = 15       # findings shown per round
@@ -52,6 +52,8 @@ def is_magento_file(path):
     norm = path.replace(os.sep, "/")
     if any(part in norm for part in SKIP_DIRS):
         return False
+    if path.endswith(".html") and "/web/template/" not in norm:
+        return False  # only Knockout templates; not email templates or CMS content kept as files
     if "/app/code/" in norm or "/app/design/" in norm or "/app/etc/" in norm:
         return True
     folder = os.path.dirname(path)
@@ -162,6 +164,8 @@ def playbook_text(name):
 def file_kind(path):
     if path.endswith(".phtml"):
         return "phtml"
+    if path.endswith(".html"):
+        return "html"
     if path.endswith(".php"):
         return "php"
     return "di" if os.path.basename(path) == "di.xml" else "xml"
@@ -189,8 +193,8 @@ def checklist(kinds, disabled=()):
                 text = handle.read()
         except OSError:
             continue
-        kind = re.search(r"^file_type: *(\S+)", text, re.M)
-        if not kind or kind.group(1) not in kinds:
+        kind = re.search(r"^file_type: *(.+)$", text, re.M)
+        if not kind or not kinds & {value.strip() for value in kind.group(1).split(",")}:
             continue
         fires = re.search(r"^## When this fires\n(.*?)(?=^## |\Z)", text, re.M | re.S)
         if fires:
