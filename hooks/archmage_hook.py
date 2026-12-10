@@ -239,9 +239,11 @@ def run_scan(cmd, project, timeout=SCAN_TIMEOUT):
     """Run EasyAudit on the project; return SARIF results with absolute file paths, or None on failure."""
     out_dir = tempfile.mkdtemp(prefix="archmage-")
     sarif = os.path.join(out_dir, "scan.sarif")
+    # Under GitHub Actions EasyAudit writes paths relative to GITHUB_WORKSPACE, not to the scanned path.
+    env = {name: value for name, value in os.environ.items() if name != "GITHUB_WORKSPACE"}
     try:
         subprocess.run(cmd + ["scan", project, "--format=sarif", "--output=" + sarif],
-                       capture_output=True, text=True, timeout=timeout, cwd=project)
+                       capture_output=True, text=True, timeout=timeout, cwd=project, env=env)
         with open(sarif, encoding="utf-8") as handle:
             runs = json.load(handle).get("runs", [])
     except Exception:
