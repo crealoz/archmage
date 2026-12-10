@@ -1,6 +1,6 @@
 ---
 name: archmage
-description: Use when writing, editing, reviewing or fixing Magento 2 / Adobe Commerce / Mage-OS code (PHP classes, plugins, di.xml, layout XML, phtml templates, crontab.xml, webapi.xml, indexer.xml, mview.xml, events.xml, db_schema.xml, queue config). Checks the code just edited against 32 Magento anti-pattern and configuration-integrity rules and gives the fix for each. Also use when the Archmage hook reports findings, or when the user mentions Archmage, EasyAudit findings, a SARIF report from EasyAudit, or asks to clean up a legacy Magento module.
+description: Use when writing, editing, reviewing or fixing Magento 2 / Adobe Commerce / Mage-OS code (PHP classes, plugins, di.xml, layout XML, phtml templates, crontab.xml, webapi.xml, indexer.xml, mview.xml, events.xml, db_schema.xml, queue config). Checks the code just edited against 34 Magento anti-pattern and configuration-integrity rules and gives the fix for each. Also use when the Archmage hook reports findings, or when the user mentions Archmage, EasyAudit findings, a SARIF report from EasyAudit, or asks to clean up a legacy Magento module.
 ---
 
 # Archmage
@@ -60,6 +60,8 @@ pattern in your change.
 | `events.xml`, an observer class | `high-frequency-observer` |
 | `queue_consumer.xml`, `communication.xml` | `queue-consumer-integrity` |
 | `module.xml`, module registration | `unused-modules` |
+| Any XML configuration or layout file | `xml-schema-validation` (a sponsors edition rule: without it, validate the file against its XSD) |
+| `composer.lock`, a Magento version (audit only) | `magento-version-security` |
 
 Several rules are cross-file: a `crontab.xml` job must point at a class and
 method that exist; an mview subscription at a table and column that exist; a

@@ -44,8 +44,8 @@ for playbook in sorted(set(rules.values()) - set(names)):
     errors.append("rules.tsv: %s does not exist" % playbook)
 for name in names:
     text = open(os.path.join(skill, "playbooks", name), encoding="utf-8").read()
-    if not re.search(r"^file_type: (php|phtml|di|xml)$", text, re.M):
-        errors.append("%s: file_type must be php, phtml, di or xml" % name)
+    if not re.search(r"^file_type: (php|phtml|di|xml|composer)$", text, re.M):
+        errors.append("%s: file_type must be php, phtml, di, xml or composer" % name)
     if "\n## When this fires\n" not in text:
         errors.append("%s: no '## When this fires' section" % name)
     listed = re.search(r"^rules: (.+)$", text, re.M)
@@ -104,15 +104,16 @@ echo "OK"
 if [ -n "${EASYAUDIT_CMD:-}" ]; then
   echo "== EasyAudit mode"
   # A rule added to the CLI needs a playbook. Checked from the CLI source when EASYAUDIT_CMD points at a checkout:
-  # the literal 'ruleId' of each processor, or its getIdentifier() when it has none. Rule ids built at run time
-  # (hard-written-sql-<type>) are not seen.
-  EA_SRC="$(dirname "$(dirname "${EASYAUDIT_CMD##* }")")/src/Core/Scan/Processor"
+  # the literal 'ruleId' of every class under src/Core/Scan (processors, the sponsors ones in Processor/Sponsor,
+  # and checks outside Processor/ such as the version check), or the getIdentifier() of a processor that has
+  # none. Rule ids built at run time (hard-written-sql-<type>) are not seen.
+  EA_SRC="$(dirname "$(dirname "${EASYAUDIT_CMD##* }")")/src/Core/Scan"
   if [ -d "$EA_SRC" ]; then
     python3 - "$EA_SRC" "$ROOT/skills/archmage/rules.tsv" <<'PY' || fail "EasyAudit has rule ids without a playbook in rules.tsv"
 import glob, re, sys
 mapped = {line.split("\t")[0] for line in open(sys.argv[2], encoding="utf-8")}
 missing = set()
-for path in glob.glob(sys.argv[1] + "/*.php"):
+for path in glob.glob(sys.argv[1] + "/**/*.php", recursive=True):
     text = open(path, encoding="utf-8").read()
     ids = re.findall(r"'ruleId'\s*=>\s*'([^']+)'", text) \
         or re.findall(r"function getIdentifier\(\): string\s*\{\s*return '([^']+)'", text)

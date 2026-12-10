@@ -19,6 +19,7 @@ helpersInsteadOfViewModels	helpers.md
 highFrequencyObserver	high-frequency-observer.md
 indexerCircular	indexer-circular.md
 inline_styles	inline-styles.md
+magento-version-security	magento-version-security.md
 magento.code.hard-written-sql-delete	hard-written-sql.md
 magento.code.hard-written-sql-insert	hard-written-sql.md
 magento.code.hard-written-sql-join	hard-written-sql.md
@@ -56,3 +57,4 @@ unusedModules	unused-modules.md
 useCacheable	cacheable.md
 useEscaper	deprecated-escaper-usage.md
 use_of_registry	use-of-registry.md
+xmlSchemaValidation	xml-schema-validation.md
