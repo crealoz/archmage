@@ -140,6 +140,12 @@ PY
   printf '\n// a comment added at the end\n' >> "$OLD"
   hook record <<< "{\"session_id\":\"b\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
   OUT="$(hook after-edit <<< '{"session_id":"b"}')"
+  if [ -z "$OUT" ]; then  # the hook swallows its errors: call it again without the guard to see why
+    hook record <<< "{\"session_id\":\"b\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
+    ls -la "$CLAUDE_PLUGIN_DATA"; cat "$CLAUDE_PLUGIN_DATA"/b.edits || true
+    python3 -c "import sys; sys.path.insert(0, '$ROOT/hooks'); import archmage_hook as h; h.after_edit({'session_id': 'b'})" || true
+    fail "the hook printed nothing after an edit"
+  fi
   [ -z "$(echo "$OUT" | field decision)" ] || fail "an old finding on untouched lines must not send the agent back"
   echo "$OUT" | field systemMessage | grep -q '1 finding(s) elsewhere' || fail "an old finding on untouched lines must be told to the user"
   echo "$OUT" | field systemMessage | grep -q 'Old.php: \[aroundToAfterPlugin, warning\] line 6' || fail "findings elsewhere must be grouped by file"
