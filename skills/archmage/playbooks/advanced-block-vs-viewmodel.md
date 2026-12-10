@@ -8,14 +8,28 @@ sponsors_fixer: partly
 # AdvancedBlockVsViewModel
 
 ## When this fires
-The processor inspects `.phtml` templates for two distinct anti-patterns:
+A `.phtml` template that gets no ViewModel calls `$block->get…()` or
+`$block->is…()` to read data (`dataCrunchInPhtml`, one finding per call), or
+calls `$this->get…()`, `is…`, `has…`, `can…` instead of `$block->` (`thisToBlock`,
+one finding per template). Any data getter counts, not only heavy logic: the
+data should come from a ViewModel. Moving it needs a design decision.
 
-1. **`thisToBlock`** — template uses `$this->` instead of `$block->`. `$this`
-   refers to the block instance only because Magento sets it that way; the
-   convention is `$block`.
-2. **`advancedBlockVsVM`** / **`dataCrunchInPhtml`** — template performs heavy logic (loops with
-   computation, repeated DB calls, conditionals stacked >3 deep) that should
-   live in a ViewModel. Needs a design decision; no mechanical fix.
+## How to confirm
+`dataCrunchInPhtml` (EasyAudit `AdvancedBlockVsViewModel`):
+
+1. The template gets a ViewModel (`$viewModel`, `$block->getViewModel()`, or
+   `$block->getData('…view_model')` / `'…viewModel'`): EasyAudit skips the whole
+   template. A finding in such a template is a false positive.
+2. The call is not ignored by EasyAudit: `getJsLayout`, `getRenderer`,
+   `getFormRenderer`, `getNameInLayout`, `getId`, `getHtmlId`, `getCssClass`,
+   `getTemplate`, `getHelper`, `getButtonData`, any method containing `Child`,
+   any method ending in `Url`, `Html`, `Pager` or `Toolbar`.
+3. Otherwise the pattern is there: true positive, even for a one-line getter
+   such as `$block->getFieldId('prefix')`. Heavy logic makes it worse, it is
+   not the condition.
+
+`thisToBlock`: the template contains `$this->get…(`, `is…(`, `has…(` or `can…(`.
+`$this->escapeHtml()` is reported by `useEscaper`, not here.
 
 ## Fix `thisToBlock` by hand
 Replace `$this->` with `$block->` in the template, and add
@@ -66,6 +80,12 @@ template:
   `view_model` / `viewModel` (`attachment_view_model`). EasyAudit 2.0.0 only
   recognises the exact key `view_model`; a finding on a prefixed key is a
   false positive on that version.
+- **A theme override of a core template** (a customer widget, a cart item
+  renderer): the Block is Magento's and the getters are its API. Still a true
+  positive, inherited from core; say so. A ViewModel means owning the whole
+  template, so it is the user's decision, not a fix to make unasked.
+- `$block->getFormKey()` is reported although it returns a security token, not
+  business data (see [`known-false-positives.md`](../known-false-positives.md)).
 
 ## When there are very many of these
 "Potential Data Crunch in Template" can produce thousands of findings on a
