@@ -28,6 +28,7 @@ MAX_ELSEWHERE = 5     # files listed for the findings off the lines the agent ch
 PROFILE = os.path.join("var", "archmage", "profile.json")  # in the project; see "Project profile" in SKILL.md
 LEVELS = ("error", "warning", "note")  # SARIF levels, most serious first; EasyAudit sets them
 SCAN_TIMEOUT = 120    # seconds
+HEAD_SCAN_TIMEOUT = 20  # seconds, for the HEAD version of the edited files; the Stop hook has 150 in all
 
 
 def data_dir():
@@ -234,13 +235,13 @@ def touches(ranges, start, end):
     return any(start <= hi and end >= lo for lo, hi in ranges)
 
 
-def run_scan(cmd, project):
+def run_scan(cmd, project, timeout=SCAN_TIMEOUT):
     """Run EasyAudit on the project; return SARIF results with absolute file paths, or None on failure."""
     out_dir = tempfile.mkdtemp(prefix="archmage-")
     sarif = os.path.join(out_dir, "scan.sarif")
     try:
         subprocess.run(cmd + ["scan", project, "--format=sarif", "--output=" + sarif],
-                       capture_output=True, text=True, timeout=SCAN_TIMEOUT, cwd=project)
+                       capture_output=True, text=True, timeout=timeout, cwd=project)
         with open(sarif, encoding="utf-8") as handle:
             runs = json.load(handle).get("runs", [])
     except Exception:
@@ -267,6 +268,33 @@ def run_scan(cmd, project):
                     "end": int(region.get("endLine", start) or start),
                 })
     return findings
+
+
+def already_in_head(cmd, project, paths):
+    """How many times each (file, rule, message) is reported on the HEAD version of these files, scanned
+    alone. Empty when that cannot be told: then nothing is taken for old. A cross-file rule (ACL, cron)
+    usually disappears in a scan of one file, so its findings stay with the agent."""
+    head_dir = tempfile.mkdtemp(prefix="archmage-head-")
+    counts = {}
+    try:
+        for path in paths:
+            relative = os.path.relpath(path, project)
+            shown = subprocess.run(["git", "-C", project, "show", "HEAD:./" + relative.replace(os.sep, "/")],
+                                   capture_output=True, timeout=10)
+            if shown.returncode != 0:
+                continue
+            target = os.path.join(head_dir, relative)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as handle:
+                handle.write(shown.stdout)
+        for finding in run_scan(cmd, head_dir, timeout=HEAD_SCAN_TIMEOUT) or []:
+            key = (os.path.normpath(os.path.join(project, os.path.relpath(finding["file"], head_dir))), finding["rule"], finding["message"])
+            counts[key] = counts.get(key, 0) + 1
+    except Exception:
+        return {}
+    finally:
+        shutil.rmtree(head_dir, ignore_errors=True)
+    return counts
 
 
 def emit(obj):
@@ -405,6 +433,20 @@ def after_edit(payload):
             mine.append(finding)
         else:
             older.append(finding)
+    # A finding on a changed line may have been there before the change (a line reformatted, a comment
+    # added). When HEAD already had as many of the same rule and message in that file, it is not the agent's.
+    tracked = sorted({finding["file"] for finding in mine if ranges[finding["file"]] is not None})
+    if tracked:
+        head = already_in_head(cmd, project, tracked)
+        now = {}
+        for finding in mine + older:
+            key = (finding["file"], finding["rule"], finding["message"])
+            now[key] = now.get(key, 0) + 1
+        old = [finding for finding in mine
+               if head.get((finding["file"], finding["rule"], finding["message"]), 0)
+               >= now[(finding["file"], finding["rule"], finding["message"])]]
+        mine = [finding for finding in mine if finding not in old]
+        older += old
     by_level = lambda finding: LEVELS.index(finding["level"]) if finding["level"] in LEVELS else len(LEVELS)
     mine.sort(key=by_level)   # stable: errors first, so the cut at MAX_LISTED never drops them
     older.sort(key=by_level)

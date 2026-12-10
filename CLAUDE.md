@@ -60,7 +60,10 @@ State lives in `$CLAUDE_PLUGIN_DATA` (fallback: `<tmp>/archmage`) as `<session>.
   (`stop_hook_active`).
 - **EasyAudit mode**: scans the whole project to SARIF, keeps findings on edited files, then splits
   them with `git diff -U0 HEAD` into "mine" (on changed lines) and "older" (elsewhere in the
-  edited files). Blocks only for "mine", sorted by SARIF level, with the inlined text of up to 3
+  edited files). A "mine" finding moves to "older" when the HEAD version of its file, scanned
+  alone (`already_in_head()`), has at least as many of the same rule and message: the agent only
+  touched the line. A cross-file rule vanishes in that scan, so it stays "mine"; so does every
+  finding of a kind the agent added one more of. Blocks only for "mine", sorted by SARIF level, with the inlined text of up to 3
   playbooks, at most `MAX_ROUNDS` (3) times per turn. "Older" findings are listed in that
   message; when they are alone they go to the user as a `systemMessage` and never block. An
   untracked file or a project without git counts as entirely changed. Levels come from the

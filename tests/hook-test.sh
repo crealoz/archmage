@@ -140,6 +140,14 @@ PY
   [ -z "$(echo "$OUT" | field decision)" ] || fail "an old finding on untouched lines must not send the agent back"
   echo "$OUT" | field systemMessage | grep -q '1 finding(s) elsewhere' || fail "an old finding on untouched lines must be told to the user"
   echo "$OUT" | field systemMessage | grep -q 'Old.php: \[aroundToAfterPlugin, warning\] line 6' || fail "findings elsewhere must be grouped by file"
+  # The line of an old finding reformatted: the finding was in HEAD already, it is not the agent's.
+  cp "$OLD" "$TMP/old.php"
+  sed -i.bak 's/aroundGetName(\$subject, callable \$proceed)/aroundGetName( $subject, callable $proceed )/' "$OLD" && rm -f "$OLD.bak"
+  hook record <<< "{\"session_id\":\"r\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
+  OUT="$(hook after-edit <<< '{"session_id":"r"}')"
+  [ -z "$(echo "$OUT" | field decision)" ] || fail "a finding already in HEAD must not send the agent back when its line is touched"
+  echo "$OUT" | field systemMessage | grep -q 'aroundToAfterPlugin' || fail "a finding already in HEAD must still be told to the user"
+  cp "$TMP/old.php" "$OLD"
   # A new around plugin on new lines: reported, with its playbook.
   NEW="$TMP/proj/app/code/Acme/Shop/Plugin/Fresh.php"
   sed 's/class Old/class Fresh/' "$OLD" > "$NEW"
