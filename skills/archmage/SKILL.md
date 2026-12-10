@@ -71,8 +71,8 @@ that is what EasyAudit is for.
 
 ## Working method
 
-1. **Confirm the finding applies** to the code as it is now. Read the playbook's
-   edge cases, and [`known-false-positives.md`](known-false-positives.md) when
+1. **Confirm the finding applies** to the code as it is now. Follow the
+   playbook's "How to confirm" when it has one, read its edge cases, and [`known-false-positives.md`](known-false-positives.md) when
    EasyAudit is older than 2.1.0.
 2. **Edit** as the playbook describes. Read the surrounding code first.
 3. **`php -l <file>`** after editing PHP; check XML is well-formed after editing XML.
@@ -140,7 +140,7 @@ rather than fix your own change, work on the whole path and on every finding.
    the JSON report of the sponsors edition (`--format=json`). Note the
    EasyAudit version (`<easyaudit> --version`).
 2. **Read the playbook of a rule before judging any of its findings**: "When
-   this fires", the edge cases, and the entries for that rule in
+   this fires", "How to confirm", the edge cases, and the entries for that rule in
    [`known-false-positives.md`](known-false-positives.md). Many questions you
    are about to work out from the code are already answered there.
 3. **Open the code of each finding** (or of a sample you state, when there are

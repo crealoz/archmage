@@ -14,7 +14,9 @@ layout handle is served to every visitor from Full Page Cache (`default`,
 `catalog_*`, `catalogsearch_*`, `cms_*`) and low on other handles. Often added defensively without
 a real per-request dynamic component.
 
-## Does the page use Full Page Cache at all?
+## How to confirm
+
+### Does the page use Full Page Cache at all?
 EasyAudit grades the finding by the name of the layout handle only. Check what
 the handle really is before spending time on it:
 

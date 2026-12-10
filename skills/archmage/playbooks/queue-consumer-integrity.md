@@ -12,6 +12,19 @@ sponsors_fixer: no
 where the handler class or method does not exist. The consumer will fail to boot
 on `bin/magento queue:consumers:start`.
 
+## How to confirm
+EasyAudit reports a handler only when it finds the class in the scanned code
+and no `function <method>(` in that class file. It does not follow `extends`
+or `use`.
+
+1. Open the class named in the message and look for the method.
+2. Not there: follow `extends` up the chain and open every trait the class
+   uses. An inherited method is callable: false positive.
+3. Not there either: the finding is real.
+
+A handler whose class is missing altogether is not reported: open the class
+of any handler you add or rename.
+
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
 finding:

@@ -19,7 +19,9 @@ A query built only from constants and `getTableName()` results is not
 injectable today, but the next maintainer adding a `WHERE name = '$input'` is
 one keystroke away from a CVE.
 
-## Read the query before choosing the fix
+## How to confirm
+
+### Read the query before choosing the fix
 EasyAudit matches the SQL text; it cannot tell what the query is built from.
 Decide which problem you have:
 

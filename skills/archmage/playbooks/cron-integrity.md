@@ -12,6 +12,21 @@ sponsors_fixer: no
 where the class or method does not exist in the project. The job will fail
 silently in production every time cron tries to run it.
 
+## How to confirm
+EasyAudit reports a job only when it finds the class in the scanned code and
+no `function <method>(` in that class file. It does not follow `extends` or
+`use`.
+
+1. Open the class named in the message and look for the method.
+2. Not there: follow `extends` up the chain and open every trait the class
+   uses. A method inherited from a parent or brought by a trait is callable:
+   false positive.
+3. Not there either: the finding is real.
+
+A job whose class is missing altogether is not reported. Do not read a clean
+scan as proof that every `instance` exists: open the class of any job you add
+or rename.
+
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
 finding:
