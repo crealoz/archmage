@@ -24,7 +24,7 @@ MAGENTO_EXT = (".php", ".phtml", ".xml")
 SKIP_DIRS = ("/vendor/", "/generated/", "/var/", "/pub/static/", "/node_modules/", "/.git/")
 MAX_ROUNDS = 3        # EasyAudit re-checks per turn before letting the agent stop
 MAX_LISTED = 15       # findings shown per round
-MAX_ELSEWHERE = 5     # findings shown on the lines the agent did not change
+MAX_ELSEWHERE = 5     # files listed for the findings off the lines the agent changed
 PROFILE = os.path.join("var", "archmage", "profile.json")  # in the project; see "Project profile" in SKILL.md
 LEVELS = ("error", "warning", "note")  # SARIF levels, most serious first; EasyAudit sets them
 SCAN_TIMEOUT = 120    # seconds
@@ -256,7 +256,8 @@ def run_scan(cmd, project):
                 findings.append({
                     "rule": result.get("ruleId", ""),
                     "level": result.get("level") or "warning",
-                    "message": (result.get("message", {}).get("text", "") or "").strip(),
+                    # Merged detections repeat the message once per line: keep the first.
+                    "message": ((result.get("message", {}).get("text", "") or "").strip().splitlines() or [""])[0],
                     "file": os.path.normpath(uri if os.path.isabs(uri) else os.path.join(project, uri)),
                     "start": start,
                     "end": int(region.get("endLine", start) or start),
@@ -405,9 +406,15 @@ def after_edit(payload):
     older.sort(key=by_level)
     where = lambda finding: "%s:%d" % (rel(finding["file"]), finding["start"])
     tag = lambda finding: "[%s, %s]" % (finding["rule"], finding["level"])
-    elsewhere = "; ".join("%s %s" % (where(finding), tag(finding)) for finding in older[:MAX_ELSEWHERE])
-    if len(older) > MAX_ELSEWHERE:
-        elsewhere += " (+%d)" % (len(older) - MAX_ELSEWHERE)
+    # Grouped by file: "path: rule [level] line 6, rule [level] x12"
+    by_file = {}
+    for finding in older:
+        by_file.setdefault(rel(finding["file"]), {}).setdefault(tag(finding), []).append(finding["start"])
+    elsewhere = "; ".join("%s: %s" % (path, ", ".join(
+        "%s line %d" % (key, starts[0]) if len(starts) == 1 else "%s x%d" % (key, len(starts))
+        for key, starts in tags.items())) for path, tags in list(by_file.items())[:MAX_ELSEWHERE])
+    if len(by_file) > MAX_ELSEWHERE:
+        elsewhere += " (+%d file(s))" % (len(by_file) - MAX_ELSEWHERE)
 
     if not mine or rounds >= MAX_ROUNDS:
         clear_turn(session_id)

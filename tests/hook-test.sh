@@ -129,6 +129,7 @@ PY
   OUT="$(hook after-edit <<< '{"session_id":"b"}')"
   [ -z "$(echo "$OUT" | field decision)" ] || fail "an old finding on untouched lines must not send the agent back"
   echo "$OUT" | field systemMessage | grep -q '1 finding(s) elsewhere' || fail "an old finding on untouched lines must be told to the user"
+  echo "$OUT" | field systemMessage | grep -q 'Old.php: \[aroundToAfterPlugin, warning\] line 6' || fail "findings elsewhere must be grouped by file"
   # A new around plugin on new lines: reported, with its playbook.
   NEW="$TMP/proj/app/code/Acme/Shop/Plugin/Fresh.php"
   sed 's/class Old/class Fresh/' "$OLD" > "$NEW"
