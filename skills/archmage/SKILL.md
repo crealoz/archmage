@@ -129,8 +129,16 @@ the file first and apply it yourself:
 When the user asks for an audit, or asks you to judge the findings of a scan
 rather than fix your own change, work on the whole path and on every finding.
 
-1. **Scan the whole path** and group the results by `ruleId`. Note the EasyAudit
-   version (`<easyaudit> --version`).
+1. **Scan the whole path**, then count the results with
+   [`summarize.py`](summarize.py) instead of writing your own script:
+
+   ```bash
+   python3 <this skill's folder>/summarize.py <tmp>/archmage.sarif
+   ```
+
+   It prints the counts by rule and level, by level, and by file. It also reads
+   the JSON report of the sponsors edition (`--format=json`). Note the
+   EasyAudit version (`<easyaudit> --version`).
 2. **Read the playbook of a rule before judging any of its findings**: "When
    this fires", the edge cases, and the entries for that rule in
    [`known-false-positives.md`](known-false-positives.md). Many questions you
@@ -151,7 +159,9 @@ rather than fix your own change, work on the whole path and on every finding.
 5. **Report per rule**: detections, true positives, false positives with the
    reason and the known issue if there is one, what you did not judge. Console
    counters can be higher than the number of report entries: detections on
-   consecutive lines are merged, and a merged entry carries a `count` field.
+   consecutive lines are merged into one entry. Only the JSON report says how
+   many (a `count` field, the "detections" column of `summarize.py`); SARIF
+   does not carry it.
 6. A false positive that is not in `known-false-positives.md` is worth an
    issue on `crealoz/easyaudit-cli`. Draft it and ask the user before posting.
 

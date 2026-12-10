@@ -59,6 +59,14 @@ hook session-start <<< '{}' | field systemMessage | grep -q 'is not valid' || fa
 rm -f "$PROFILE"
 echo "OK"
 
+echo "== scan summary"
+SUM="$ROOT/skills/archmage/summarize.py"
+echo '{"runs":[{"results":[{"ruleId":"a","level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"x.php"}}}]},{"ruleId":"a","level":"error"},{"ruleId":"b","level":"note"}]}]}' > "$TMP/r.sarif"
+python3 "$SUM" "$TMP/r.sarif" | grep -Eq '^a \[error\] +2 +2$' || fail "the summary must count SARIF results by rule and level"
+echo '{"0":{"ruleId":"a","files":[{"file":"/p/x.php","severity":"high","count":3},{"file":"/p/y.php","severity":"low"}]},"metadata":{}}' > "$TMP/r.json"
+python3 "$SUM" "$TMP/r.json" | grep -q '^2 entries, 4 detections$' || fail "the summary must add the count of merged JSON entries"
+echo "OK"
+
 if [ -n "${EASYAUDIT_CMD:-}" ]; then
   echo "== EasyAudit mode"
   export PATH="$PATH:/usr/local/bin:$(dirname "$(command -v php 2>/dev/null || echo /usr/bin/php)")" ARCHMAGE_EASYAUDIT="$EASYAUDIT_CMD"
