@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  hook:
+    name: Hook and playbooks (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The hook runs with whatever python3 the user has: check an old one and the latest.
+        python: ['3.9', '3.x']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python3 --version
+      - run: tests/hook-test.sh
+
+  easyaudit:
+    name: Hook with EasyAudit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The development branch of the CLI, on purpose: a rule added there without a playbook
+      # here fails the "every rule id is mapped" check before the CLI is released.
+      - uses: actions/checkout@v7
+        with:
+          repository: crealoz/easyaudit-cli
+          path: easyaudit-cli
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - run: tests/hook-test.sh
+        env:
+          EASYAUDIT_CMD: php ${{ github.workspace }}/easyaudit-cli/bin/easyaudit
