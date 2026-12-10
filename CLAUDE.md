@@ -25,6 +25,11 @@ claude --plugin-dir .                                                        # t
 single-test selector. The EasyAudit block only runs when `EASYAUDIT_CMD` is set, so a plain run
 does not cover the scan, the changed-lines filter, the playbook lookup or accepted findings.
 
+The script also checks that playbooks and `rules.tsv` agree and, in EasyAudit mode against a
+checkout, that every rule id of the CLI has a playbook. `.github/workflows/tests.yml` runs it on
+every pull request: playbook mode on two Python versions, EasyAudit mode against the default
+branch of `crealoz/easyaudit-cli`.
+
 To poke one hook action by hand, feed it the JSON payload on stdin:
 
 ```bash

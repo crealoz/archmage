@@ -27,8 +27,42 @@ class Old
 PHP
 git -C "$TMP/proj" init -q && git -C "$TMP/proj" add -A && git -C "$TMP/proj" -c user.email=t@t -c user.name=t commit -qm base
 
+echo "== playbooks and rules.tsv"
+# The hook parses these: an error here breaks nothing visible, the playbook just drops out of the checks.
+python3 - "$ROOT/skills/archmage" <<'PY' || fail "playbooks and rules.tsv do not agree"
+import os, re, sys
+skill = sys.argv[1]
+errors, rules = [], {}
+for number, line in enumerate(open(os.path.join(skill, "rules.tsv"), encoding="utf-8"), 1):
+    parts = line.rstrip("\n").split("\t")
+    if len(parts) != 2 or not all(parts):
+        errors.append("rules.tsv:%d: expected <rule id><tab><playbook>" % number)
+        continue
+    rules[parts[0]] = parts[1]
+names = sorted(name for name in os.listdir(os.path.join(skill, "playbooks")) if name.endswith(".md"))
+for playbook in sorted(set(rules.values()) - set(names)):
+    errors.append("rules.tsv: %s does not exist" % playbook)
+for name in names:
+    text = open(os.path.join(skill, "playbooks", name), encoding="utf-8").read()
+    if not re.search(r"^file_type: (php|phtml|di|xml)$", text, re.M):
+        errors.append("%s: file_type must be php, phtml, di or xml" % name)
+    if "\n## When this fires\n" not in text:
+        errors.append("%s: no '## When this fires' section" % name)
+    listed = re.search(r"^rules: (.+)$", text, re.M)
+    for rule in (listed.group(1).split(",") if listed else []):
+        if rules.get(rule.strip()) != name:
+            errors.append("%s: rule %s is not mapped to it in rules.tsv" % (name, rule.strip()))
+    if name not in rules.values():
+        errors.append("%s: no rule in rules.tsv points at it" % name)
+print("\n".join(errors))
+sys.exit(1 if errors else 0)
+PY
+echo "OK"
+
 echo "== playbook mode (no EasyAudit)"
-export PATH="/usr/bin:/bin"; unset ARCHMAGE_EASYAUDIT || true
+# Hide any EasyAudit of the machine, keep the python3 in use (CI picks one per job).
+export PATH="$(dirname "$(command -v python3)"):/usr/bin:/bin"; unset ARCHMAGE_EASYAUDIT || true
+command -v easyaudit easyaudit.phar >/dev/null 2>&1 && fail "an easyaudit is on the reduced PATH: playbook mode cannot be tested"
 hook record <<< "{\"session_id\":\"a\",\"tool_input\":{\"file_path\":\"$TMP/proj/notes.txt\"}}"
 [ -z "$(hook after-edit <<< '{"session_id":"a"}')" ] || fail "a non-Magento edit must not trigger the hook"
 hook record <<< "{\"session_id\":\"a\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
@@ -69,6 +103,24 @@ echo "OK"
 
 if [ -n "${EASYAUDIT_CMD:-}" ]; then
   echo "== EasyAudit mode"
+  # A rule added to the CLI needs a playbook. Checked from the CLI source when EASYAUDIT_CMD points at a checkout:
+  # the literal 'ruleId' of each processor, or its getIdentifier() when it has none. Rule ids built at run time
+  # (hard-written-sql-<type>) are not seen.
+  EA_SRC="$(dirname "$(dirname "${EASYAUDIT_CMD##* }")")/src/Core/Scan/Processor"
+  if [ -d "$EA_SRC" ]; then
+    python3 - "$EA_SRC" "$ROOT/skills/archmage/rules.tsv" <<'PY' || fail "EasyAudit has rule ids without a playbook in rules.tsv"
+import glob, re, sys
+mapped = {line.split("\t")[0] for line in open(sys.argv[2], encoding="utf-8")}
+missing = set()
+for path in glob.glob(sys.argv[1] + "/*.php"):
+    text = open(path, encoding="utf-8").read()
+    ids = re.findall(r"'ruleId'\s*=>\s*'([^']+)'", text) \
+        or re.findall(r"function getIdentifier\(\): string\s*\{\s*return '([^']+)'", text)
+    missing |= set(ids) - mapped
+print(" ".join(sorted(missing)))
+sys.exit(1 if missing else 0)
+PY
+  fi
   export PATH="$PATH:/usr/local/bin:$(dirname "$(command -v php 2>/dev/null || echo /usr/bin/php)")" ARCHMAGE_EASYAUDIT="$EASYAUDIT_CMD"
   # An edit elsewhere in a file that already has a finding: the old finding is not reported.
   printf '\n// a comment added at the end\n' >> "$OLD"
