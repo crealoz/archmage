@@ -24,6 +24,8 @@ MAGENTO_EXT = (".php", ".phtml", ".xml")
 SKIP_DIRS = ("/vendor/", "/generated/", "/var/", "/pub/static/", "/node_modules/", "/.git/")
 MAX_ROUNDS = 3        # EasyAudit re-checks per turn before letting the agent stop
 MAX_LISTED = 15       # findings shown per round
+MAX_ELSEWHERE = 5     # findings shown on the lines the agent did not change
+LEVELS = ("error", "warning", "note")  # SARIF levels, most serious first; EasyAudit sets them
 SCAN_TIMEOUT = 120    # seconds
 
 
@@ -200,6 +202,7 @@ def run_scan(cmd, project):
                 start = int(region.get("startLine", 1) or 1)
                 findings.append({
                     "rule": result.get("ruleId", ""),
+                    "level": result.get("level") or "warning",
                     "message": (result.get("message", {}).get("text", "") or "").strip(),
                     "file": os.path.normpath(uri if os.path.isabs(uri) else os.path.join(project, uri)),
                     "start": start,
@@ -316,19 +319,31 @@ def after_edit(payload):
 
     edited = set(edits)
     ranges = {path: changed_lines(project, path) for path in edits}
-    mine, older = [], 0
+    mine, older = [], []
     for finding in findings:
         if finding["file"] not in edited:
             continue
         if touches(ranges[finding["file"]], finding["start"], finding["end"]):
             mine.append(finding)
         else:
-            older += 1
+            older.append(finding)
+    by_level = lambda finding: LEVELS.index(finding["level"]) if finding["level"] in LEVELS else len(LEVELS)
+    mine.sort(key=by_level)   # stable: errors first, so the cut at MAX_LISTED never drops them
+    older.sort(key=by_level)
+    where = lambda finding: "%s:%d" % (rel(finding["file"]), finding["start"])
+    tag = lambda finding: "[%s, %s]" % (finding["rule"], finding["level"])
+    elsewhere = "; ".join("%s %s" % (where(finding), tag(finding)) for finding in older[:MAX_ELSEWHERE])
+    if len(older) > MAX_ELSEWHERE:
+        elsewhere += " (+%d)" % (len(older) - MAX_ELSEWHERE)
 
     if not mine or rounds >= MAX_ROUNDS:
         clear_turn(session_id)
         if mine:
             emit({"systemMessage": "Archmage: %d finding(s) remain on the edited lines after %d rounds." % (len(mine), rounds)})
+        if older and not payload.get("stop_hook_active"):
+            # Not on the changed lines, so the agent is not sent back; the user still gets to know.
+            emit({"systemMessage": "Archmage: nothing on the lines changed this turn. %d finding(s) elsewhere in "
+                                   "the edited files: %s" % (len(older), elsewhere)})
         return
 
     with open(rounds_path, "w") as handle:
@@ -337,15 +352,19 @@ def after_edit(payload):
     lines = []
     for finding in mine[:MAX_LISTED]:
         playbook = rules.get(finding["rule"])
-        where = "%s:%d" % (rel(finding["file"]), finding["start"])
         guide = os.path.join(SKILL_DIR, "playbooks", playbook) if playbook else "no playbook"
-        lines.append("- %s  [%s]  %s\n  playbook: %s" % (where, finding["rule"], finding["message"], guide))
+        lines.append("- %s  %s  %s\n  playbook: %s" % (where(finding), tag(finding), finding["message"], guide))
     more = len(mine) - MAX_LISTED
     reason = "The Archmage has notes. EasyAudit found %d issue(s) on the lines you changed:\n%s" % (len(mine), "\n".join(lines))
     if more > 0:
         reason += "\n(+%d more of the same kind)" % more
-    reason += ("\n\nFix them following each playbook, then finish. If a playbook's edge case applies, leave the code "
-               "and tell the user why.")
+    reason += ("\n\nThe level after each rule id is EasyAudit's: fix every `error`, then the `warning`s; a `note` may "
+               "stay if you say why in one line. Follow each playbook, then finish. If a playbook's edge case applies, "
+               "leave the code and tell the user why.")
+    if older:
+        reason += ("\n\nElsewhere in the files you edited, not on your lines (%d): %s\nThese are not yours unless your "
+                   "change caused one (a finding can sit on another line than its cause). Mention the count, do not "
+                   "fix them unasked." % (len(older), elsewhere))
     shown = []
     for finding in mine:
         playbook = rules.get(finding["rule"])
@@ -355,8 +374,6 @@ def after_edit(payload):
         text = playbook_text(playbook)
         if text:
             reason += "\n\n===== playbook: %s =====\n%s" % (playbook, text)
-    if older:
-        reason += " %d older finding(s) in the same files are not yours: mention the count, do not fix them unasked." % older
     emit({"decision": "block", "reason": reason})
 
 

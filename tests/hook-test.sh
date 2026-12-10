@@ -42,13 +42,15 @@ if [ -n "${EASYAUDIT_CMD:-}" ]; then
   # An edit elsewhere in a file that already has a finding: the old finding is not reported.
   printf '\n// a comment added at the end\n' >> "$OLD"
   hook record <<< "{\"session_id\":\"b\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
-  [ -z "$(hook after-edit <<< '{"session_id":"b"}')" ] || fail "an old finding on untouched lines must not be reported"
+  OUT="$(hook after-edit <<< '{"session_id":"b"}')"
+  [ -z "$(echo "$OUT" | field decision)" ] || fail "an old finding on untouched lines must not send the agent back"
+  echo "$OUT" | field systemMessage | grep -q '1 finding(s) elsewhere' || fail "an old finding on untouched lines must be told to the user"
   # A new around plugin on new lines: reported, with its playbook.
   NEW="$TMP/proj/app/code/Acme/Shop/Plugin/Fresh.php"
   sed 's/class Old/class Fresh/' "$OLD" > "$NEW"
   hook record <<< "{\"session_id\":\"c\",\"tool_input\":{\"file_path\":\"$NEW\"}}"
   OUT="$(hook after-edit <<< '{"session_id":"c"}')"
-  echo "$OUT" | grep -q 'aroundToAfterPlugin' || fail "the new finding must be reported"
+  echo "$OUT" | grep -Eq '\[aroundToAfterPlugin, (error|warning|note)\]' || fail "the new finding must be reported with its level"
   echo "$OUT" | grep -q 'playbooks/around-plugins.md' || fail "the playbook must be named"
   # Fixed: the agent may stop.
   sed -i.bak 's/aroundGetName(\$subject, callable \$proceed)/afterGetName($subject, $result)/; s/        \$result = \$proceed();//' "$NEW" && rm -f "$NEW.bak"

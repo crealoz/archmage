@@ -44,7 +44,8 @@ the agent, not a proof. It is good on the handful of files of one task.
 
 **With EasyAudit.** [EasyAudit](https://github.com/crealoz/easyaudit-cli) is a free static
 analyzer that runs these rules exactly, with no Magento install. When Archmage finds it, the hook
-runs it and reports only the findings on the lines the agent just changed. Same result every
+runs it and sends the agent back for the findings on the lines it just changed, each with the
+level EasyAudit gives it (`error`, `warning`, `note`). Same result every
 time, and no tokens spent on detection. Archmage looks for it in this order and never installs
 or downloads anything itself:
 
@@ -79,8 +80,10 @@ required.
 
 ## What it will not do
 
-- **Report old findings for a small edit.** Findings on lines the agent did not change are
-  counted in one line and left alone.
+- **Send the agent back for old findings.** Findings in an edited file, on lines the agent did
+  not change, are listed in one line and left alone. When they are the only ones, that line goes
+  to you and not to the agent: a finding EasyAudit places on another line than its cause is
+  visible, but it does not send the agent back to work.
 - **Catch a problem that shows up in a file nobody edited.** If the agent deletes a class and a
   `crontab.xml` elsewhere still points at it, the finding sits on the untouched `crontab.xml`
   and the hook does not report it. A full EasyAudit scan in CI does.
