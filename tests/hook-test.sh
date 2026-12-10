@@ -133,6 +133,9 @@ sys.exit(1 if missing else 0)
 PY
   fi
   export PATH="$PATH:/usr/local/bin:$(dirname "$(command -v php 2>/dev/null || echo /usr/bin/php)")" ARCHMAGE_EASYAUDIT="$EASYAUDIT_CMD"
+  # The hook hides a failed scan from the session; here it must show.
+  (cd "$TMP/proj" && $EASYAUDIT_CMD scan "$TMP/proj" --format=sarif --output="$TMP/check.sarif" > "$TMP/scan.log" 2>&1) || true
+  [ -s "$TMP/check.sarif" ] || { tail -20 "$TMP/scan.log"; fail "EasyAudit wrote no report: see its output above"; }
   # An edit elsewhere in a file that already has a finding: the old finding is not reported.
   printf '\n// a comment added at the end\n' >> "$OLD"
   hook record <<< "{\"session_id\":\"b\",\"tool_input\":{\"file_path\":\"$OLD\"}}"

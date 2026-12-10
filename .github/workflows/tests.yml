@@ -11,12 +11,17 @@ permissions:
 jobs:
   hook:
     name: Hook and playbooks (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         # The hook runs with whatever python3 the user has: check an old one and the latest.
-        python: ['3.9', '3.x']
+        # Python 3.9 is not built for the newest Ubuntu runners.
+        include:
+          - python: '3.9'
+            os: ubuntu-24.04
+          - python: '3.x'
+            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
