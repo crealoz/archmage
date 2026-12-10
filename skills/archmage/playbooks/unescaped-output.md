@@ -12,7 +12,7 @@ A `.phtml` template prints a value with `<?= … ?>` or `<?php echo … ?>` that
 is neither escaped nor marked as safe. A value printed as is ends up in the
 page as HTML: if it comes from a customer, an admin user, an import or an API,
 it can carry script. This is the main source of cross-site scripting in
-Magento templates. Added to EasyAudit after 2.1.0.
+Magento templates. Added to EasyAudit in 2.2.0.
 
 Not reported: `->escape*()` calls, methods whose name contains `Html`
 (`getChildHtml()`, `toHtml()`), `$secureRenderer` output, `getJsLayout()`,

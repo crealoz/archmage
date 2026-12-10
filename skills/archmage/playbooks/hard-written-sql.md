@@ -22,7 +22,7 @@ one keystroke away from a CVE.
 ## How to confirm
 
 ### Read the query before choosing the fix
-EasyAudit matches the SQL text. After 2.1.0 it grades a `SELECT` by what the
+EasyAudit matches the SQL text. Since 2.2.0 it grades a `SELECT` by what the
 statement is built from: medium, with "built only from constants and table
 names" in the message, when no variable takes part other than
 `getTableName()`, `getTable()` or `getMainTable()` calls; high otherwise.

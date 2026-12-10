@@ -16,7 +16,7 @@ loaded: `controller_action_predispatch`, `controller_action_postdispatch`,
 `view_block_abstract_to_html_*`, `model_load_*`, `model_save_*`,
 `core_collection_abstract_load_*`, and any event ending in `_load_before` or
 `_load_after`. The observer runs as many times as the event fires. Added to
-EasyAudit after 2.1.0.
+EasyAudit in 2.2.0.
 
 **This is an inventory to review, not a defect.** The finding is low and says
 nothing about what the observer does. An observer declared with

@@ -34,6 +34,8 @@ contains `Magento\Framework`. It does not read the plugin node.
    a base class's `load` or `save`) is the case the rule is about. A method
    only called from a console command or an admin screen costs little at run
    time; the finding stands, but say that the impact is not measured.
+4. On EasyAudit 2.1.0 and older, a finding on Magento's own `app/etc/di.xml`
+   is a false positive (fixed in 2.2.0). Never edit that file.
 
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per

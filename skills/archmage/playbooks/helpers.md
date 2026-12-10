@@ -15,7 +15,7 @@ Two anti-patterns under one rule:
    — helpers in templates bypass the layout/ViewModel architecture.
 
 ## Where to start
-After 2.1.0 each finding ends with the size of the helper: "Size: N public
+Since 2.2.0 each finding ends with the size of the helper: "Size: N public
 method(s), N constructor dependencies, referenced by N other scanned file(s)",
 and the report lists the biggest and most referenced helpers first. Use it to
 order the work, not to judge it:

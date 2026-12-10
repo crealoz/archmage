@@ -12,6 +12,10 @@ A plugin's `<type name="X"/>` targets a class **inside the same module that
 defines the plugin**. Plugins exist for cross-module extension; intercepting
 your own class is just an indirection — inline the logic instead.
 
+On EasyAudit 2.1.0 and older, Magento's own `app/etc/di.xml` is reported
+(`ExecuteCommitCallbacks` on `Magento\Framework\DB\Adapter\AdapterInterface`):
+false positive, fixed in 2.2.0. Never edit that file.
+
 ## Workflow
 Read the working method in [`SKILL.md`](../SKILL.md). Then per
 finding:

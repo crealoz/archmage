@@ -95,7 +95,7 @@ foreach ($skus as $sku) {
 ```
 
 ## Saves inside a storefront loop (`magento.performance.save-in-loop`)
-Added to EasyAudit after 2.1.0. A `->save(` inside a loop, in a file under
+Added to EasyAudit in 2.2.0. A `->save(` inside a loop, in a file under
 `Controller/` that is not under `Adminhtml/`. Each iteration writes to the
 database during a customer request; a save on a catalog entity also triggers
 indexers, cache invalidation and observers every time.

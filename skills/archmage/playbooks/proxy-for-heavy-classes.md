@@ -67,7 +67,7 @@ handled first, and said to the user:
 
 - The class is referenced from the `default` layout handle (a block class or a
   ViewModel argument in `default.xml`): it is instantiated on every page.
-  After 2.1.0 EasyAudit says so in the message ("instantiated on every page:
+  Since 2.2.0 EasyAudit says so in the message ("instantiated on every page:
   handle this one first"). It only reads the `default.xml` files of the
   scanned path: on an older version, or for a handle merged into every page
   another way, look for the class in the layout files yourself.

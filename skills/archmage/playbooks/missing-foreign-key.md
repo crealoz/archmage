@@ -12,7 +12,7 @@ A `db_schema.xml` table has an integer column named `*_id` that is neither
 the table's own identifier nor covered by a `<constraint xsi:type="foreign">`.
 Without a foreign key, deleting the referenced row leaves orphans: the table
 grows with rows that point at nothing. The finding is low. Added to EasyAudit
-after 2.1.0.
+in 2.2.0.
 
 Not reported: an `identity="true"` column, the sole column of the primary key,
 and names that usually hold an outside identifier (`increment_id`,

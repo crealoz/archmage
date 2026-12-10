@@ -77,7 +77,7 @@ that is what EasyAudit is for.
 
 1. **Confirm the finding applies** to the code as it is now. Follow the
    playbook's "How to confirm" when it has one, read its edge cases, and [`known-false-positives.md`](known-false-positives.md) when
-   EasyAudit is older than 2.1.0.
+   EasyAudit is older than 2.2.0.
 2. **Edit** as the playbook describes. Read the surrounding code first.
 3. **`php -l <file>`** after editing PHP; check XML is well-formed after editing XML.
 4. **Re-run the check** (EasyAudit, or re-read against the playbook). A finding
