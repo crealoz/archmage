@@ -25,6 +25,7 @@ SKIP_DIRS = ("/vendor/", "/generated/", "/var/", "/pub/static/", "/node_modules/
 MAX_ROUNDS = 3        # EasyAudit re-checks per turn before letting the agent stop
 MAX_LISTED = 15       # findings shown per round
 MAX_ELSEWHERE = 5     # findings shown on the lines the agent did not change
+PROFILE = os.path.join("var", "archmage", "profile.json")  # in the project; see "Project profile" in SKILL.md
 LEVELS = ("error", "warning", "note")  # SARIF levels, most serious first; EasyAudit sets them
 SCAN_TIMEOUT = 120    # seconds
 
@@ -102,6 +103,52 @@ def load_rules():
     return rules
 
 
+def load_profile(project):
+    """The project's profile: (disabled rule ids, accepted findings, broken).
+    No file is an empty profile; a file that cannot be understood is an empty profile with broken=True."""
+    try:
+        with open(os.path.join(project, PROFILE), encoding="utf-8") as handle:
+            data = json.load(handle)
+    except OSError:
+        return set(), [], False
+    except ValueError:
+        return set(), [], True
+    disabled = data.get("disabled_rules", []) if isinstance(data, dict) else None
+    accepted = data.get("accepted", []) if isinstance(data, dict) else None
+    if not isinstance(disabled, list) or not isinstance(accepted, list):
+        return set(), [], True
+    return ({rule for rule in disabled if isinstance(rule, str)},
+            [entry for entry in accepted if isinstance(entry, dict) and entry.get("rule") and entry.get("file")],
+            False)
+
+
+def accepted_for(accepted, rule, rel_path):
+    """The profile entry that accepts this rule on this file (path relative to the project), or None."""
+    for entry in accepted:
+        if entry["rule"] == rule and os.path.normpath(str(entry["file"])) == rel_path:
+            return entry
+    return None
+
+
+def profile_warnings(project):
+    """What the user must know about the profile at the start of a session."""
+    if not os.path.isfile(os.path.join(project, PROFILE)):
+        return []
+    warnings = []
+    if load_profile(project)[2]:
+        warnings.append("Archmage: %s is not valid (expected JSON with `disabled_rules` and `accepted` lists). "
+                        "It is ignored: no rule is disabled, no finding is accepted." % PROFILE)
+    try:
+        ignored = subprocess.run(["git", "-C", project, "check-ignore", "-q", PROFILE],
+                                 capture_output=True, timeout=10).returncode
+    except Exception:
+        ignored = 0
+    if ignored == 1:  # 0: ignored; 128: not a git repository
+        warnings.append("Archmage: %s is not ignored by git. `var/` is normally untracked; ignore it, or the "
+                        "profile will be committed with the project." % PROFILE)
+    return warnings
+
+
 def playbook_text(name):
     """A playbook without its header, or '' if it cannot be read."""
     try:
@@ -120,9 +167,13 @@ def file_kind(path):
     return "di" if os.path.basename(path) == "di.xml" else "xml"
 
 
-def checklist(kinds):
-    """For a self-check: what each playbook of these file kinds looks for, taken from its 'When this fires'."""
+def checklist(kinds, disabled=()):
+    """For a self-check: what each playbook of these file kinds looks for, taken from its 'When this fires'.
+    A playbook is left out when the project's profile disables every rule mapped to it in rules.tsv."""
     items = []
+    by_playbook = {}
+    for rule, playbook in load_rules().items():
+        by_playbook.setdefault(playbook, []).append(rule)
     folder = os.path.join(SKILL_DIR, "playbooks")
     try:
         names = sorted(os.listdir(folder))
@@ -130,6 +181,8 @@ def checklist(kinds):
         return ""
     for name in names:
         if not name.endswith(".md"):
+            continue
+        if by_playbook.get(name) and all(rule in disabled for rule in by_playbook[name]):
             continue
         try:
             with open(os.path.join(folder, name), encoding="utf-8") as handle:
@@ -252,25 +305,34 @@ def session_start(payload):
     forget_old_sessions()
     project = project_dir(payload)
     cmd = find_easyaudit(project)
+    warnings = profile_warnings(project)
+
+    def say(text, notice=None):
+        messages = ([notice] if notice else []) + warnings
+        out = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": " ".join([text] + warnings)}}
+        if messages:
+            out["systemMessage"] = "\n".join(messages)
+        emit(out)
+
     if cmd:
         fixer = has_fixer(cmd)
         text = ("Archmage: EasyAudit is available (`%s`). After you edit Magento files, they are checked with it "
                 "at the end of your turn." % " ".join(shlex.quote(part) for part in cmd))
         if fixer:
             text += " The sponsors fixer (`fix-apply`) is available: see 'Using the fixer' in the archmage skill."
-        emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})
+        say(text)
     text = ("Archmage: EasyAudit was not found. After you edit Magento files, self-check them with the archmage "
             "skill's playbooks. Do not install EasyAudit yourself.")
-    out = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
+    notice = None
     marker = os.path.join(data_dir(), "notice-shown")
     if not os.path.exists(marker):  # tell the user once, not every session
-        out["systemMessage"] = ("Archmage works on its own. Findings are exact with EasyAudit (free): "
-                                "https://github.com/crealoz/easyaudit-cli")
+        notice = ("Archmage works on its own. Findings are exact with EasyAudit (free): "
+                  "https://github.com/crealoz/easyaudit-cli")
         try:
             open(marker, "w").close()
         except OSError:
             pass
-    emit(out)
+    say(text, notice)
 
 
 def record(payload):
@@ -292,6 +354,7 @@ def after_edit(payload):
     project = project_dir(payload)
     rel = lambda path: os.path.relpath(path, project) if path.startswith(project) else path
     cmd = find_easyaudit(project)
+    disabled, accepted, _ = load_profile(project)
 
     if not cmd:
         # Playbook mode: one reminder per turn, never a second block.
@@ -299,13 +362,20 @@ def after_edit(payload):
         if payload.get("stop_hook_active"):
             return
         listed = "\n".join("- " + rel(path) for path in edits[:30])
+        profile = ""
+        if disabled:
+            profile += "\n\nRules this project disabled (%s), skip them: %s" % (PROFILE, ", ".join(sorted(disabled)))
+        kept = [entry for entry in accepted if os.path.normpath(str(entry["file"])) in {rel(path) for path in edits}]
+        if kept:
+            profile += "\n\nFindings this project accepted (%s), do not report or fix them:\n%s" % (PROFILE, "\n".join(
+                "- %s on %s: %s" % (entry["rule"], entry["file"], entry.get("reason") or "no reason given") for entry in kept))
         emit({"decision": "block", "reason": (
             "Archmage: you edited Magento files this turn:\n%s\n\n"
             "Before you finish, check your change against the patterns below (one per playbook; cross-file ones "
             "mean opening the other file). Fix anything your change introduced, using the playbook named in "
             "brackets (folder: %s), and tell the user in one line what you checked. Older problems are not yours: "
             "mention them, do not fix them unasked. If you already did this for these files, say so and finish.\n\n%s"
-        ) % (listed, os.path.join(SKILL_DIR, "playbooks"), checklist({file_kind(path) for path in edits}))})
+        ) % (listed, os.path.join(SKILL_DIR, "playbooks"), checklist({file_kind(path) for path in edits}, disabled) + profile)})
 
     rounds_path = session_file(session_id, ".rounds")
     try:
@@ -319,9 +389,12 @@ def after_edit(payload):
 
     edited = set(edits)
     ranges = {path: changed_lines(project, path) for path in edits}
-    mine, older = [], []
+    mine, older, set_aside = [], [], 0
     for finding in findings:
         if finding["file"] not in edited:
+            continue
+        if finding["rule"] in disabled or accepted_for(accepted, finding["rule"], rel(finding["file"])):
+            set_aside += 1
             continue
         if touches(ranges[finding["file"]], finding["start"], finding["end"]):
             mine.append(finding)
@@ -365,6 +438,8 @@ def after_edit(payload):
         reason += ("\n\nElsewhere in the files you edited, not on your lines (%d): %s\nThese are not yours unless your "
                    "change caused one (a finding can sit on another line than its cause). Mention the count, do not "
                    "fix them unasked." % (len(older), elsewhere))
+    if set_aside:
+        reason += "\n\n%d finding(s) in these files are disabled or accepted in %s and were left out." % (set_aside, PROFILE)
     shown = []
     for finding in mine:
         playbook = rules.get(finding["rule"])

@@ -91,6 +91,39 @@ Limits:
 - Do not run `bin/magento` commands unless the user has a working install and
   agreed; say which command they should run instead.
 
+## Project profile
+
+A project can keep its decisions in `var/archmage/profile.json`, so that a
+finding judged once is not judged again in every session:
+
+```json
+{
+  "disabled_rules": ["inline_styles"],
+  "accepted": [
+    {"rule": "useCacheable", "file": "app/code/Acme/Shop/view/frontend/layout/default.xml",
+     "reason": "this page is never served by Full Page Cache", "by": "Jane Doe", "date": "2026-12-10"}
+  ]
+}
+```
+
+- `disabled_rules`: EasyAudit rule ids (as in [`rules.tsv`](rules.tsv)) the
+  project does not want checked.
+- `accepted`: one entry per rule and file, the path relative to the project
+  root. It covers every finding of that rule in that file.
+
+The hook applies the profile by itself. When you check by hand or audit, read
+the file first and apply it yourself:
+
+- Skip a disabled rule. Report an accepted finding as "accepted (reason, by
+  whom)", in its own count: it is neither a false positive nor a fix to make.
+- **Write to the profile only when the user asks**, and always with the reason
+  and the name of the person who decided. Never disable a rule or accept a
+  finding on your own to make a check pass.
+- `var/` is normally not tracked by git, so the profile is local to one
+  machine: it is not shared with the team and CI does not see it. Before you
+  create the file, run `git check-ignore -q var/archmage/profile.json`. If it
+  is not ignored, tell the user before writing.
+
 ## Auditing a module
 
 When the user asks for an audit, or asks you to judge the findings of a scan

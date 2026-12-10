@@ -78,6 +78,27 @@ required.
 | `ARCHMAGE_EASYAUDIT` | Full command used to run EasyAudit, for example `php /opt/easyaudit.phar`. |
 | `ARCHMAGE_HOOK=off` | Turns the hook off. The skill and playbooks remain. |
 
+### Project profile
+
+A project can record what it decided in `var/archmage/profile.json`, read by the hook and by the
+skill:
+
+```json
+{
+  "disabled_rules": ["inline_styles"],
+  "accepted": [
+    {"rule": "useCacheable", "file": "app/code/Acme/Shop/view/frontend/layout/default.xml",
+     "reason": "this page is never served by Full Page Cache", "by": "Jane Doe", "date": "2026-12-10"}
+  ]
+}
+```
+
+A disabled rule is no longer checked. An accepted entry covers every finding of that rule in that
+file (path relative to the project root). The agent only writes to this file when you ask.
+
+`var/` is normally not tracked by git, so the profile stays on your machine: your team and your CI
+do not see it. If git does not ignore the file, Archmage warns you at the start of the session.
+
 ## What it will not do
 
 - **Send the agent back for old findings.** Findings in an edited file, on lines the agent did

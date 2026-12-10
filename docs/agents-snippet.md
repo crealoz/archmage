@@ -17,7 +17,9 @@ you are done, check what you changed:
    you edited. Otherwise self-check those files against the playbooks listed in that file.
 3. Fix what your change introduced, using the playbook for each rule in
    `/path/to/archmage/skills/archmage/playbooks/`. Mention older findings; do not fix them unasked.
-4. Tell me in one line what you checked.
+4. If `var/archmage/profile.json` exists, skip the rules it disables and the findings it accepts.
+   Write to it only when I ask.
+5. Tell me in one line what you checked.
 ```
 
 Without a hook, the check is an instruction the agent may skip. Asking "did you run the Archmage check?"
