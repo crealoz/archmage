@@ -1,6 +1,6 @@
 ---
 name: archmage
-description: Use when writing, editing, reviewing or fixing Magento 2 / Adobe Commerce / Mage-OS code (PHP classes, plugins, di.xml, layout XML, phtml templates, crontab.xml, webapi.xml, indexer.xml, mview.xml, queue config). Checks the code just edited against 29 Magento anti-pattern and configuration-integrity rules and gives the fix for each. Also use when the Archmage hook reports findings, or when the user mentions Archmage, EasyAudit findings, a SARIF report from EasyAudit, or asks to clean up a legacy Magento module.
+description: Use when writing, editing, reviewing or fixing Magento 2 / Adobe Commerce / Mage-OS code (PHP classes, plugins, di.xml, layout XML, phtml templates, crontab.xml, webapi.xml, indexer.xml, mview.xml, events.xml, db_schema.xml, queue config). Checks the code just edited against 32 Magento anti-pattern and configuration-integrity rules and gives the fix for each. Also use when the Archmage hook reports findings, or when the user mentions Archmage, EasyAudit findings, a SARIF report from EasyAudit, or asks to clean up a legacy Magento module.
 ---
 
 # Archmage
@@ -46,17 +46,18 @@ pattern in your change.
 |---|---|
 | A plugin class (`Plugin/`, `before*`/`after*`/`around*` methods) | `around-plugins`, `same-module-plugins`, `magento-framework-plugin` |
 | Any PHP class with a constructor | `specific-class-injection`, `use-of-object-manager`, `use-of-registry`, `proxy-for-heavy-classes` |
-| PHP that loads or counts data | `collection-in-loop`, `count-on-collection`, `hard-written-sql` |
+| PHP that loads, saves or counts data | `collection-in-loop` (also saves in a loop), `count-on-collection`, `hard-written-sql` |
 | A console command | `no-proxy-in-commands` |
 | A helper, block or view model | `helpers`, `block-viewmodel-ratio`, `advanced-block-vs-viewmodel` |
 | A payment method | `payment-interface-use-audit` |
-| A `.phtml` template | `advanced-block-vs-viewmodel`, `deprecated-escaper-usage`, `inline-styles` |
+| A `.phtml` template | `unescaped-output`, `advanced-block-vs-viewmodel`, `deprecated-escaper-usage`, `inline-styles` |
 | `di.xml` | `di-area-scope`, `preferences`, `same-module-plugins`, `magento-framework-plugin`, `no-proxy-in-commands`, `proxy-for-heavy-classes` |
 | Layout XML | `cacheable` |
 | `crontab.xml`, `cron_groups.xml` | `cron-integrity`, `orphaned-cron-group` |
 | `webapi.xml` | `anonymous-api-exposure`, `get-write-antipattern` |
 | `acl.xml`, `menu.xml`, admin controllers | `broken-acl` |
-| `indexer.xml`, `mview.xml`, `db_schema.xml` | `indexer-circular`, `orphaned-mview` |
+| `indexer.xml`, `mview.xml`, `db_schema.xml` | `indexer-circular`, `orphaned-mview`, `missing-foreign-key` |
+| `events.xml`, an observer class | `high-frequency-observer` |
 | `queue_consumer.xml`, `communication.xml` | `queue-consumer-integrity` |
 | `module.xml`, module registration | `unused-modules` |
 

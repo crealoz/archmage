@@ -1,6 +1,6 @@
 ---
 processor: CollectionInLoop
-rules: magento.performance.collection-in-loop
+rules: magento.performance.collection-in-loop, magento.performance.save-in-loop
 file_type: php
 sponsors_fixer: no
 ---
@@ -94,14 +94,29 @@ foreach ($skus as $sku) {
 }
 ```
 
-## Also look for: saves inside a storefront loop
-No rule reports this, but it sits next to the pattern above. In a frontend
-controller or a class it calls, a repository or model `save()` on a catalog
-entity inside a loop (once per cart line, per product, per row of a form)
-writes to the database, triggers indexers and cache invalidation on every
-iteration, during a customer request. If you see it while fixing a load in a
-loop, mention it: collect the changes and save once after the loop, or move
-the work to a queue consumer.
+## Saves inside a storefront loop (`magento.performance.save-in-loop`)
+Added to EasyAudit after 2.1.0. A `->save(` inside a loop, in a file under
+`Controller/` that is not under `Adminhtml/`. Each iteration writes to the
+database during a customer request; a save on a catalog entity also triggers
+indexers, cache invalidation and observers every time.
+
+Confirm before fixing:
+- The rule matches the text `->save(`. Open the call: a `save()` on something
+  that does not write to the database (a session, a cache, a file) is a false
+  positive.
+- Check how many iterations the loop can have. Once per cart line or per form
+  row grows with the customer's data: real. A loop over a fixed, small list is
+  real too, with a small cost: say so.
+
+Fix, in order of preference:
+1. Collect the changes in the loop and save once after it.
+2. For many rows of one table, one `insertMultiple()` / `insertOnDuplicate()`
+   or one `update()` with an `IN` condition on the resource model.
+3. Move the work to a message queue consumer and answer the customer at once.
+
+The rule only reads controllers. A save in a loop inside a class the
+controller calls is not reported: when you fix a load in a loop there,
+mention a save you see next to it.
 
 ## Integrity check
 - Re-run the check to confirm cleared.

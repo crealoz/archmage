@@ -13,7 +13,7 @@ Magento 2, Adobe Commerce and Mage-OS. Free, MIT. Works in any agent harness.
 
 | | |
 |---|---|
-| **A skill** (`skills/archmage/`) | How to check a change, and 29 playbooks: what each rule looks for and how to fix it by hand. |
+| **A skill** (`skills/archmage/`) | How to check a change, and 32 playbooks: what each rule looks for and how to fix it by hand. |
 | **A hook** (`hooks/`, Claude Code) | At the end of each turn, checks the Magento files the agent edited and sends findings back to it. |
 | **An agent** (`agents/archmage-remediate.md`) | For the other job: cleaning up an existing module rule by rule. |
 

@@ -22,8 +22,14 @@ one keystroke away from a CVE.
 ## How to confirm
 
 ### Read the query before choosing the fix
-EasyAudit matches the SQL text; it cannot tell what the query is built from.
-Decide which problem you have:
+EasyAudit matches the SQL text. After 2.1.0 it grades a `SELECT` by what the
+statement is built from: medium, with "built only from constants and table
+names" in the message, when no variable takes part other than
+`getTableName()`, `getTable()` or `getMainTable()` calls; high otherwise.
+`INSERT`, `UPDATE`, `DELETE` and `JOIN` findings are not graded, and neither
+is anything on 2.1.0 or older. The grading reads the text up to the next `;`:
+a query assembled over several statements is not followed. Check it yourself
+and decide which problem you have:
 
 - **A value is concatenated or interpolated** (a variable, request data, a
   method result other than `getTableName()`): this is an injection risk. Fix

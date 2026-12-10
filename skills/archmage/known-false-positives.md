@@ -34,6 +34,23 @@ These need your judgement. The playbook of each rule says how to decide.
 | Rule | Limit | Where to look |
 |---|---|---|
 | `specificClassInjection` | A core or third-party class outside the scanned code is reported as medium, "manual verification recommended": EasyAudit cannot know whether an interface exists. | "Classes outside the scanned code" in [`specific-class-injection.md`](playbooks/specific-class-injection.md) |
-| `magento.code.hard-written-sql-*` | The rule matches SQL text. It cannot tell an injectable query from one built only from constants and `getTableName()` (#28). | "Read the query before choosing the fix" in [`hard-written-sql.md`](playbooks/hard-written-sql.md) |
+| `magento.code.hard-written-sql-*` | The rule matches SQL text. It cannot tell an injectable query from one built only from constants and `getTableName()` (#28). Fixed after 2.1.0 for `SELECT`, which is then graded medium in that case; the other sub-rules are not graded. | "Read the query before choosing the fix" in [`hard-written-sql.md`](playbooks/hard-written-sql.md) |
 | `useCacheable` | Severity follows the name of the layout handle only. A handle merged into a public page through `<update handle>` is not followed. | "Does the page use Full Page Cache at all?" in [`cacheable.md`](playbooks/cacheable.md) |
 | `dataCrunchInPhtml` | `$block->getFormKey()` is reported although it returns a security token, not business data. Debatable; not decided. | — |
+
+## Added after 2.1.0
+
+Four rules do not exist in 2.1.0 or older: `magento.template.unescaped-output`,
+`magento.performance.save-in-loop`, `missingForeignKey` and
+`highFrequencyObserver`. No finding of these rules on an older version means
+the rule did not run, not that the code is clean. After an upgrade, findings
+of these rules on unchanged code are expected.
+
+Three of them report on a name or a text pattern and need your judgement on
+every finding; each playbook's "How to confirm" says how:
+
+| Rule | Limit | Where to look |
+|---|---|---|
+| `magento.template.unescaped-output` | A method that returns safe HTML is reported unless its name contains `Html`. | [`unescaped-output.md`](playbooks/unescaped-output.md) |
+| `missingForeignKey` | Goes by the column name (`*_id`) and type. An identifier from another system, or a column that refers to several tables, is reported. | [`missing-foreign-key.md`](playbooks/missing-foreign-key.md) |
+| `highFrequencyObserver` | An inventory: every observer on a frequent event is listed, cheap or not. | [`high-frequency-observer.md`](playbooks/high-frequency-observer.md) |

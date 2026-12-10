@@ -44,6 +44,14 @@ else changes.
   subclasses in the same change, then remove the fallback. Say how many
   subclasses relied on it.
 
+  After 2.1.0 EasyAudit does the first pass and says it in the message:
+  "This fallback is live: N of M subclass(es) … do not pass $x" or "No
+  subclass in the scanned code relies on this fallback: it is dead code
+  there". Its limits: direct subclasses only, positional arguments only, and
+  only classes in the scanned path. So "dead code" is not a proof when the
+  class is extended in `vendor/`, by a grandchild, or with named arguments:
+  run the `grep` above on the whole project before removing the fallback.
+
 ## Check
 `php -l` on the file, re-run the check, and run the unit tests: this edit
 rewrites constructors and is the one most likely to break something.

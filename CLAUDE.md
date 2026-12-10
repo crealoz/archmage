@@ -5,9 +5,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 Archmage is a Claude Code plugin (also usable from other agents via `docs/agents-snippet.md`) that
-makes a coding agent check the Magento 2 code it just edited. It is mostly prose: a skill, 29
-playbooks and one agent prompt. The only executable code is the hook (`hooks/archmage_hook.py`,
-Python 3, standard library only). There is no build step and no dependency to install.
+makes a coding agent check the Magento 2 code it just edited. It is mostly prose: a skill, 32
+playbooks and one agent prompt. The executable code is the hook (`hooks/archmage_hook.py`) and a
+report summary script (`skills/archmage/summarize.py`), both Python 3, standard library only. There is no build step and no dependency to install.
 
 It is the companion of EasyAudit (`../easyaudit-cli`, sponsors edition in
 `../easyaudit-cli-sponsors`), which is optional at runtime: Archmage never installs or downloads it.
@@ -23,7 +23,7 @@ claude --plugin-dir .                                                        # t
 
 `tests/hook-test.sh` is one bash script of sequential assertions, not a test framework: there is no
 single-test selector. The EasyAudit block only runs when `EASYAUDIT_CMD` is set, so a plain run
-does not cover the scan, the changed-lines filter or the playbook lookup.
+does not cover the scan, the changed-lines filter, the playbook lookup or accepted findings.
 
 To poke one hook action by hand, feed it the JSON payload on stdin:
 
@@ -54,9 +54,17 @@ State lives in `$CLAUDE_PLUGIN_DATA` (fallback: `<tmp>/archmage`) as `<session>.
   section of every playbook whose `file_type` matches the edited files. Never blocks a second time
   (`stop_hook_active`).
 - **EasyAudit mode**: scans the whole project to SARIF, keeps findings on edited files, then splits
-  them with `git diff -U0 HEAD` into "mine" (on changed lines) and "older" (counted, not listed).
-  Blocks with the findings plus the inlined text of up to 3 playbooks, at most `MAX_ROUNDS` (3)
-  times per turn. An untracked file or a project without git counts as entirely changed.
+  them with `git diff -U0 HEAD` into "mine" (on changed lines) and "older" (elsewhere in the
+  edited files). Blocks only for "mine", sorted by SARIF level, with the inlined text of up to 3
+  playbooks, at most `MAX_ROUNDS` (3) times per turn. "Older" findings are listed in that
+  message; when they are alone they go to the user as a `systemMessage` and never block. An
+  untracked file or a project without git counts as entirely changed. Levels come from the
+  SARIF; do not add a severity table here.
+
+Both modes apply the project profile, `var/archmage/profile.json` in the Magento project
+(`load_profile()`): disabled rule ids and accepted (rule, file) pairs are dropped before anything
+is reported. `session-start` warns when that file is not valid or not ignored by git. Its format
+is documented in `SKILL.md` ("Project profile") and `README.md`; keep the three in step.
 
 Invariant: **a hook must never break a session.** Every failure path ends in a silent `exit 0`;
 a failed or timed-out scan releases the agent with a `systemMessage`. Keep it that way, and keep
@@ -71,11 +79,13 @@ The hook reads the playbooks, so their format is a contract, not just style:
 - The heading `## When this fires` must exist verbatim; its first 420 characters become the
   checklist line in playbook mode, so the opening sentences must state the pattern on their own.
 - Frontmatter is stripped before a playbook is inlined into a block message.
-- `sponsors_fixer:` is `yes`, `partly` or `no`. A `yes`/`partly` playbook carries a "Faster path"
-  section, and a warning there when a fixer patch can be wrong.
+- `sponsors_fixer:` is `yes`, `partly` or `no`.
 
-Playbooks follow the same section order: When this fires, Fix by hand, (Other rules of this
-processor), Edge cases, Check, Faster path.
+Playbooks follow one of two templates. With a fixer (`yes`/`partly`): When this fires, Fix by
+hand, Edge cases, Check, Faster path (with a warning there when a fixer patch can be wrong).
+Without: When this fires, How to confirm, Workflow, Integrity check. `## How to confirm` is the
+one title for "is this finding real": write it from what the EasyAudit processor actually tests
+(`../easyaudit-cli/src/Core/Scan/Processor/`), and leave it out when there is no test to describe.
 
 ### Three places that must agree
 
@@ -103,8 +113,11 @@ cases of the matching playbook together.
   restate skill rules there.
 - `docs/agents-snippet.md` is the hook-less equivalent for other agents.
 
-The count "29" (playbooks and rules) appears in `README.md` and in the `description` of
-`SKILL.md`; update both when a playbook is added.
+The playbook count (32) appears in `README.md` and in the `description` of `SKILL.md`; update
+both when a playbook is added.
+
+`summarize.py` reads SARIF (every edition) and the JSON report (sponsors edition only; the free
+CLI writes SARIF only). The merged-detections `count` exists in JSON alone.
 
 ## Conventions
 
