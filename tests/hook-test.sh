@@ -96,6 +96,32 @@ bash_payload "python3 x/generate.py s.json --dry-run" "Plugin/Old.php
 [ -z "$(hook after-edit <<< '{"session_id":"g"}')" ] || fail "a dry run wrote nothing"
 echo "OK"
 
+echo "== new CSS classes"
+THEME="$TMP/proj/app/design/frontend/Acme/shop"; VIEW="$TMP/proj/app/code/Acme/Shop/view/frontend"
+mkdir -p "$THEME/web/css/source" "$VIEW/templates" "$VIEW/web/css/source"
+echo '<theme><title>Shop</title></theme>' > "$THEME/theme.xml"
+echo '.box { &-title { color: red; } }' > "$THEME/web/css/source/_theme.less"
+css_turn() { # css_turn <file>...
+  for file in "$@"; do hook record <<< "{\"session_id\":\"css\",\"tool_input\":{\"file_path\":\"$file\"}}"; done
+  hook after-edit <<< '{"session_id":"css"}'
+}
+echo '<div class="box-title">x</div>' > "$VIEW/templates/a.phtml"
+css_turn "$VIEW/templates/a.phtml" | grep -q 'new to the project' && fail "a class of the theme is not new"
+echo '<div class="box-title engraving">x</div>' > "$VIEW/templates/a.phtml"
+css_turn "$VIEW/templates/a.phtml" | grep -q 'class `engraving`' || fail "a class without CSS must be reported"
+echo '.engraving { color: red; }' > "$VIEW/web/css/source/_module.less"
+OUT="$(css_turn "$VIEW/web/css/source/_module.less")"
+echo "$OUT" | grep -q 'class `engraving`: created here' || fail "a class created in a stylesheet must be reported"
+echo "$OUT" | grep -q 'patterns below' && fail "a stylesheet alone needs no playbook checklist"
+echo '.box { color: blue; }' > "$THEME/web/css/source/_extend.less"
+echo '.box { color: green; }' > "$VIEW/web/css/source/_module.less"
+[ -z "$(css_turn "$VIEW/web/css/source/_module.less")" ] || fail "a stylesheet without a new class must not send the agent back"
+mkdir -p "$TMP/proj/var/archmage"
+echo '{"accepted":[{"rule":"archmageNewCssClass","file":"app/code/Acme/Shop/view/frontend/templates/a.phtml"}]}' > "$TMP/proj/var/archmage/profile.json"
+css_turn "$VIEW/templates/a.phtml" | grep -q 'new to the project' && fail "an accepted class must not be reported"
+rm -rf "$TMP/proj/var" "$TMP/proj/app/design" "$VIEW"
+echo "OK"
+
 echo "== project profile"
 PROFILE="$TMP/proj/var/archmage/profile.json"; mkdir -p "$(dirname "$PROFILE")"
 hook record <<< "{\"session_id\":\"p\",\"tool_input\":{\"file_path\":\"$OLD\"}}"

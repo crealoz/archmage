@@ -21,6 +21,10 @@ import tempfile
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL_DIR = os.path.join(PLUGIN_ROOT, "skills", "archmage")
 MAGENTO_EXT = (".php", ".phtml", ".xml", ".html")
+STYLE_EXT = (".css", ".less", ".scss")  # recorded for the CSS check only: no playbook and no EasyAudit rule reads them
+FRONT_DIR = os.path.join(PLUGIN_ROOT, "skills", "archmage-front")
+CSS_RULE = "archmageNewCssClass"
+CSS_TIMEOUT = 15      # seconds
 SKIP_DIRS = ("/vendor/", "/generated/", "/var/", "/pub/static/", "/node_modules/", "/.git/")
 MAX_ROUNDS = 3        # EasyAudit re-checks per turn before letting the agent stop
 MAX_LISTED = 15       # findings shown per round
@@ -47,8 +51,8 @@ def project_dir(payload):
 
 
 def is_magento_file(path):
-    """A PHP/phtml/XML file that sits inside a Magento module, theme or app/ tree."""
-    if not path.endswith(MAGENTO_EXT):
+    """A PHP/phtml/XML/CSS file that sits inside a Magento module, theme or app/ tree."""
+    if not path.endswith(MAGENTO_EXT + STYLE_EXT):
         return False
     norm = path.replace(os.sep, "/")
     if any(part in norm for part in SKIP_DIRS):
@@ -272,6 +276,22 @@ def run_scan(cmd, project, timeout=SCAN_TIMEOUT):
     return findings
 
 
+def new_css(project, paths):
+    """Classes the edited storefront files add to the project's CSS (skills/archmage-front/css.py), as findings."""
+    front = [path for path in paths if path.endswith(STYLE_EXT + (".phtml", ".html"))
+             and re.search(r"/view/(?:frontend|base)/|/design/frontend/", path.replace(os.sep, "/"))]
+    if not front:
+        return []
+    try:
+        done = subprocess.run([sys.executable, os.path.join(FRONT_DIR, "css.py"), "check", "--json", "--root", project]
+                              + front, capture_output=True, text=True, timeout=CSS_TIMEOUT)
+        rows = json.loads(done.stdout)
+    except Exception:  # no theme in this project, or too slow: nothing to say
+        return []
+    return [{"rule": CSS_RULE, "level": "note", "message": "class `%s`: %s" % (row["class"], row["why"]),
+             "file": row["file"], "start": row["line"], "end": row["line"]} for row in rows]
+
+
 def already_in_head(cmd, project, paths):
     """How many times each (file, rule, message) is reported on the HEAD version of these files, scanned
     alone. Empty when that cannot be told: then nothing is taken for old. A cross-file rule (ACL, cron)
@@ -416,12 +436,25 @@ def after_edit(payload):
     rel = lambda path: os.path.relpath(path, project) if path.startswith(project) else path
     cmd = find_easyaudit(project)
     disabled, accepted, _ = load_profile(project)
+    css = [] if CSS_RULE in disabled else [finding for finding in new_css(project, edits)
+                                           if not accepted_for(accepted, CSS_RULE, rel(finding["file"]))]
+    edits = [path for path in edits if not path.endswith(STYLE_EXT)]
+    if not edits and not css:
+        clear_turn(session_id)
+        return
 
     if not cmd:
         # Playbook mode: one reminder per turn, never a second block.
         clear_turn(session_id)
         if payload.get("stop_hook_active"):
             return
+        added = ""
+        if css:
+            added = ("\n\nThese classes are new to the project. Use one it already has, or say in one line why a new one is "
+                     "needed (method: %s):\n%s" % (os.path.join(FRONT_DIR, "SKILL.md"), "\n".join(
+                         "- %s:%d %s" % (rel(row["file"]), row["start"], row["message"]) for row in css[:MAX_LISTED])))
+        if not edits:
+            emit({"decision": "block", "reason": "Archmage: you edited stylesheets this turn." + added})
         listed = "\n".join("- " + rel(path) for path in edits[:30])
         profile = ""
         if disabled:
@@ -436,20 +469,21 @@ def after_edit(payload):
             "mean opening the other file). Fix anything your change introduced, using the playbook named in "
             "brackets (folder: %s), and tell the user in one line what you checked. Older problems are not yours: "
             "mention them, do not fix them unasked. If you already did this for these files, say so and finish.\n\n%s"
-        ) % (listed, os.path.join(SKILL_DIR, "playbooks"), checklist({file_kind(path) for path in edits}, disabled) + profile)})
+        ) % (listed, os.path.join(SKILL_DIR, "playbooks"), checklist({file_kind(path) for path in edits}, disabled) + profile + added)})
 
     rounds_path = session_file(session_id, ".rounds")
     try:
         rounds = int(open(rounds_path).read().strip() or "0")
     except (OSError, ValueError):
         rounds = 0
-    findings = run_scan(cmd, project)
+    findings = run_scan(cmd, project) if edits else []
     if findings is None:  # scan failed or timed out: do not hold the agent hostage
         clear_turn(session_id)
         emit({"systemMessage": "Archmage: the EasyAudit scan failed or timed out; nothing was checked this turn."})
 
-    edited = set(edits)
-    ranges = {path: changed_lines(project, path) for path in edits}
+    findings += css  # already compared with HEAD, by css.py
+    edited = set(edits) | {finding["file"] for finding in css}
+    ranges = {path: changed_lines(project, path) for path in edited}
     mine, older, set_aside = [], [], 0
     for finding in findings:
         if finding["file"] not in edited:
@@ -457,13 +491,14 @@ def after_edit(payload):
         if finding["rule"] in disabled or accepted_for(accepted, finding["rule"], rel(finding["file"])):
             set_aside += 1
             continue
-        if touches(ranges[finding["file"]], finding["start"], finding["end"]):
+        if finding["rule"] == CSS_RULE or touches(ranges[finding["file"]], finding["start"], finding["end"]):
             mine.append(finding)
         else:
             older.append(finding)
     # A finding on a changed line may have been there before the change (a line reformatted, a comment
     # added). When HEAD already had as many of the same rule and message in that file, it is not the agent's.
-    tracked = sorted({finding["file"] for finding in mine if ranges[finding["file"]] is not None})
+    tracked = sorted({finding["file"] for finding in mine
+                      if ranges[finding["file"]] is not None and finding["rule"] != CSS_RULE})
     if tracked:
         head = already_in_head(cmd, project, tracked)
         now = {}
@@ -509,10 +544,11 @@ def after_edit(payload):
     lines = []
     for finding in mine[:MAX_LISTED]:
         playbook = rules.get(finding["rule"])
-        guide = os.path.join(SKILL_DIR, "playbooks", playbook) if playbook else "no playbook"
+        guide = os.path.join(SKILL_DIR, "playbooks", playbook) if playbook else (
+            os.path.join(FRONT_DIR, "SKILL.md") if finding["rule"] == CSS_RULE else "no playbook")
         lines.append("- %s  %s  %s\n  playbook: %s" % (where(finding), tag(finding), finding["message"], guide))
     more = len(mine) - MAX_LISTED
-    reason = "The Archmage has notes. EasyAudit found %d issue(s) on the lines you changed:\n%s" % (len(mine), "\n".join(lines))
+    reason = "The Archmage has notes. %d issue(s) on the lines you changed:\n%s" % (len(mine), "\n".join(lines))
     if more > 0:
         reason += "\n(+%d more of the same kind)" % more
     reason += ("\n\nThe level after each rule id is EasyAudit's: fix every `error`, then the `warning`s; a `note` may "
