@@ -80,6 +80,22 @@ echo "$OUT" | grep -q '\[inline-styles.md\]' || fail "a Knockout template must b
 echo "$OUT" | grep -q '\[around-plugins.md\]' && fail "a Knockout template must not get the PHP playbooks"
 echo "OK"
 
+echo "== generated files"
+MODULE="$TMP/proj/app/code/Acme/Shop"
+bash_payload() { python3 -c 'import json,sys; print(json.dumps({"session_id": "g", "tool_name": "Bash", "tool_input": {"command": sys.argv[1]}, "tool_response": {"stdout": sys.argv[2]}}))' "$1" "$2"; }
+bash_payload "ls" "Plugin/Old.php
+1 files written to $MODULE" | hook record
+[ -z "$(hook after-edit <<< '{"session_id":"g"}')" ] || fail "only the generator's output is read"
+bash_payload "python3 x/generate.py s.json" "Plugin/Old.php
+1 files written to $MODULE" | hook record
+hook after-edit <<< '{"session_id":"g"}' | grep -q '\[around-plugins.md\]' || fail "generated files must be checked"
+bash_payload "python3 x/generate.py s.json | tail -1" "1 files written to $MODULE" | hook record
+hook after-edit <<< '{"session_id":"g"}' | grep -q '\[around-plugins.md\]' || fail "generated files must be checked when their list is cut"
+bash_payload "python3 x/generate.py s.json --dry-run" "Plugin/Old.php
+1 files would go to $MODULE" | hook record
+[ -z "$(hook after-edit <<< '{"session_id":"g"}')" ] || fail "a dry run wrote nothing"
+echo "OK"
+
 echo "== project profile"
 PROFILE="$TMP/proj/var/archmage/profile.json"; mkdir -p "$(dirname "$PROFILE")"
 hook record <<< "{\"session_id\":\"p\",\"tool_input\":{\"file_path\":\"$OLD\"}}"

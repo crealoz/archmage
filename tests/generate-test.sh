@@ -22,13 +22,17 @@ sed 's/"order_field": true/"order_field": false/; s/CarrierNote/Plain/; s/is_act
 sed 's/CarrierNote/NoActive/; s/is_active/is_urgent/' "$TMP/spec.json" > "$TMP/noactive.json"
 
 echo "== dry run writes nothing"
-generate "$TMP/spec.json" --root "$TMP/m" --dry-run > /dev/null
+generate "$TMP/spec.json" --root "$TMP/m" --tests --dry-run > /dev/null
 [ -z "$(ls "$TMP/m/app")" ] || fail "a dry run must not write"
 
 echo "== generated files are valid"
 sed 's/"order_field": true/"order_field": false/; s/CarrierNote/Catalog/; s/"label_plural"/"menu_parent": "Magento_Catalog::inventory", "label_plural"/' "$TMP/spec.json" > "$TMP/catalog.json"
 sed 's/"Magento_Catalog::inventory"/"Magento_Sales::sales_operation"/; s/"Catalog"/"Sales"/' "$TMP/catalog.json" > "$TMP/sales.json"
-for spec in spec plain noactive catalog sales; do generate "$TMP/$spec.json" --root "$TMP/m" > /dev/null; done
+! generate "$TMP/spec.json" --root "$TMP/m" > /dev/null 2>&1 || fail "the tests come before the code"
+for spec in spec plain noactive catalog sales; do
+  generate "$TMP/$spec.json" --root "$TMP/m" --tests > /dev/null
+  generate "$TMP/$spec.json" --root "$TMP/m" | tail -1 | grep -Eq "^[0-9]+ files written to $TMP/m/app/code/Acme/[A-Za-z]+$" || fail "the hook reads the last line"
+done
 CODE="$TMP/m/app/code/Acme"
 ! grep -rn '%%' "$CODE" || fail "a placeholder was left"
 if command -v php > /dev/null; then
@@ -70,14 +74,46 @@ done
 grep -q 'abs((int)$carrierNote->getPriority())' "$CODE/CarrierNote/Model/CarrierNoteRepository.php" || fail "an empty int is not out of range"
 grep -q "'title' => __('Title')" "$CODE/CarrierNote/Model/ResourceModel/CarrierNote.php" || fail "a duplicate must name its field"
 
-echo "== existing files are never overwritten"
-echo changed > "$CODE/CarrierNote/registration.php"; rm "$CODE/CarrierNote/composer.json"
-! generate "$TMP/spec.json" --root "$TMP/m" > /dev/null 2>&1 || fail "existing files must be refused"
-[ "$(cat "$CODE/CarrierNote/registration.php")" = changed ] || fail "a file was overwritten"
-[ ! -e "$CODE/CarrierNote/composer.json" ] || fail "a refused run must write nothing"
+[ -s "$CODE/CarrierNote/Test/Unit/Model/OrderAssignmentTest.php" ] && [ ! -e "$CODE/Plain/Test/Unit/Model/OrderAssignmentTest.php" ] || fail "the tests follow the spec"
+grep -q '/carrier-notes' "$CODE/CarrierNote/API.md" || fail "the API page is missing"
+
+echo "== a changed spec is merged"
+MODEL="$CODE/CarrierNote/Model/CarrierNote.php"; REPO="$CODE/CarrierNote/Model/CarrierNoteRepository.php"
+generate "$TMP/spec.json" --root "$TMP/m" | grep -q '^0 files written' || fail "the same spec changes nothing"
+sed -i 's|^class CarrierNoteRepository|// kept by hand\n&|' "$REPO"
+sed 's/{"name": "is_active"/{"name": "color", "type": "text", "label": "Color"},\n  &/' "$TMP/spec.json" > "$TMP/more.json"
+! generate "$TMP/more.json" --root "$TMP/m" > /dev/null 2>&1 || fail "the tests come before the code, for a change too"
+generate "$TMP/more.json" --root "$TMP/m" --tests > /dev/null
+! grep -q 'getColor' "$MODEL" || fail "--tests must not touch the code"
+generate "$TMP/more.json" --root "$TMP/m" > "$TMP/out"
+! grep -q CONFLICT "$TMP/out" || fail "nothing conflicts here"
+grep -q 'getColor' "$MODEL" && grep -q '"color"' "$CODE/CarrierNote/view/adminhtml/ui_component/acme_carrier_note_form.xml" || fail "the field was not added"
+grep -q 'kept by hand' "$REPO" && grep -q 'getColor' "$REPO" || fail "a change made by hand was lost"
+# Same lines changed on both sides.
+sed -i "s/Color/Hue/" "$CODE/CarrierNote/view/adminhtml/ui_component/acme_carrier_note_form.xml"
+sed 's/"label": "Color"/"label": "Tint"/' "$TMP/more.json" > "$TMP/tint.json"
+generate "$TMP/tint.json" --root "$TMP/m" --tests > /dev/null; generate "$TMP/tint.json" --root "$TMP/m" > "$TMP/out"
+grep -q '^! CONFLICT in view/adminhtml/ui_component/acme_carrier_note_form.xml' "$TMP/out" || fail "a conflict must be reported"
+grep -q 'Hue' "$CODE/CarrierNote/view/adminhtml/ui_component/acme_carrier_note_form.xml" || fail "the line of the developer was lost"
+for change in 's/"name": "body"/"name": "text"/' 's/"type": "decimal"/"type": "int"/' 's/"order_field": true/"order_field": false/' 's/"carrier_note"/"other_note"/'; do
+  sed "$change" "$TMP/tint.json" > "$TMP/loss.json"
+  ! generate "$TMP/loss.json" --root "$TMP/m" --tests > /dev/null 2>&1 || fail "data would be lost: $change"
+done
+# From no order field to one.
+sed 's/"order_field": false/"order_field": true/' "$TMP/plain.json" > "$TMP/order.json"
+generate "$TMP/order.json" --root "$TMP/m" --tests > /dev/null; generate "$TMP/order.json" --root "$TMP/m" > /dev/null
+[ -e "$CODE/Plain/etc/extension_attributes.xml" ] && grep -q sales_order "$CODE/Plain/etc/db_schema.xml" || fail "the order field was not added"
+
+echo "== files that were not generated are never overwritten"
+mkdir -p "$TMP/n/app/code/Acme/CarrierNote/Test"; echo mine > "$TMP/n/app/code/Acme/CarrierNote/registration.php"
+touch "$TMP/n/app/code/Acme/CarrierNote/Test/MineTest.php"
+! generate "$TMP/spec.json" --root "$TMP/n" > /dev/null 2>&1 || fail "existing files must be refused"
+[ "$(cat "$TMP/n/app/code/Acme/CarrierNote/registration.php")" = mine ] || fail "a file was overwritten"
+[ ! -e "$TMP/n/app/code/Acme/CarrierNote/composer.json" ] || fail "a refused run must write nothing"
 
 echo "== bad specs are refused"
-bad() { sed "$1" "$TMP/spec.json" > "$TMP/bad.json"; ! generate "$TMP/bad.json" --root "$TMP/m" --dry-run > /dev/null 2>&1 || fail "accepted: $1"; }
+mkdir -p "$TMP/b/app"
+bad() { sed "$1" "$TMP/spec.json" > "$TMP/bad.json"; ! generate "$TMP/bad.json" --root "$TMP/b" --tests --dry-run > /dev/null 2>&1 || fail "accepted: $1"; }
 bad 's/"Acme"/"..\/Acme"/'
 bad 's/"carrier_note"/"Carrier"/'
 bad 's/"type": "int"/"type": "money"/'

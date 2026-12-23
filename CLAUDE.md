@@ -16,6 +16,7 @@ It is the companion of EasyAudit (`../easyaudit-cli`, sponsors edition in
 
 ```bash
 tests/hook-test.sh                                                           # hook, playbook mode
+tests/generate-test.sh                                                       # module generator (php -l when PHP is there)
 EASYAUDIT_CMD="php ../easyaudit-cli/bin/easyaudit" tests/hook-test.sh        # plus EasyAudit mode
 claude plugin validate .                                                     # manifests
 claude --plugin-dir .                                                        # try it in a Magento project
@@ -47,7 +48,7 @@ echo '{"session_id":"x"}' | CLAUDE_PROJECT_DIR=/abs sh hooks/run.sh after-edit
 | Event | Action | What it does |
 |---|---|---|
 | SessionStart | `session-start` | Tells the agent whether EasyAudit (and the `fix-apply` fixer) was found. |
-| PostToolUse on Write/Edit/MultiEdit/NotebookEdit | `record` | Appends the path to `<session>.edits` if `is_magento_file()`. |
+| PostToolUse on Write/Edit/MultiEdit/NotebookEdit/Bash | `record` | Appends the path to `<session>.edits` if `is_magento_file()`. For Bash, only the files `generate.py` says it wrote. |
 | Stop | `after-edit` | Checks the recorded files, may return `{"decision":"block"}` to send the agent back. |
 
 State lives in `$CLAUDE_PLUGIN_DATA` (fallback: `<tmp>/archmage`) as `<session>.edits` and
@@ -115,6 +116,19 @@ from the SARIF output, do not normalise them.
 `skills/archmage/known-false-positives.md` is keyed by EasyAudit version and by issue number in
 `crealoz/easyaudit-cli`. When the CLI fixes or introduces a false positive, update it and the edge
 cases of the matching playbook together.
+
+### The generator
+
+`skills/archmage-build/generate.py` turns a JSON spec into a module, from `templates/{tests,code}/{entity,order-field}`.
+Two steps, tests then code; the second refuses to run before the first. `%%{name}` is a value, `%%[flag … %%]flag`
+a conditional block, `__Entity__` in a file name a value too.
+
+- Its last output line, `<n> files written to <absolute module path>`, is a contract with the hook
+  (`generated_files()`), like the list of relative paths before it.
+- Each step saves its spec in the module. A second run builds both specs with the current templates and merges
+  the difference into the files (`plan_change()`): changing a template does not update existing modules.
+- A template change needs its unit test in `templates/tests/`, and a check in a real Magento: `tests/generate-test.sh`
+  only proves that the files are well-formed.
 
 ### Skill, agent, snippet
 

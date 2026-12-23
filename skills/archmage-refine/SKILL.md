@@ -11,7 +11,8 @@ Propose first: **change no file until the user has chosen.**
 
 ## 1. Gather
 
-- The business need, in the user's words, and the spec given to the generator. If the
+- The business need, in the user's words, and the spec given to the generator
+  (`archmage-spec.json`, in the module). If the
   need is in neither the conversation nor the request, ask for it: without it there is
   nothing to compare the code with.
 - The module. Read the files that decide something: services, repository, controllers,

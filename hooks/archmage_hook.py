@@ -370,7 +370,33 @@ def session_start(payload):
     say(text, notice)
 
 
+def generated_files(payload):
+    """Files written by skills/archmage-build/generate.py: it runs in Bash, no Write is seen. Read its output."""
+    response = payload.get("tool_response")
+    output = response.get("stdout") if isinstance(response, dict) else response
+    if "generate.py" not in str((payload.get("tool_input") or {}).get("command")) or not isinstance(output, str):
+        return []
+    found, listed = [], []
+    for line in output.splitlines():
+        done = re.match(r"^\d+ files written to (/.+)$", line)
+        if not done:
+            listed.append(line)
+            continue
+        module = done.group(1)
+        paths = [os.path.join(module, name) for name in listed]
+        paths = [path for path in paths if os.path.isfile(path)]
+        if not paths and not line.startswith("0 "):  # the list was cut, by a "| tail" for example: take the module
+            paths = [os.path.join(folder, name) for folder, _, names in os.walk(module) for name in names]
+        found, listed = found + paths, []
+    return found
+
+
 def record(payload):
+    generated = [path for path in generated_files(payload) if is_magento_file(path)]
+    if generated:
+        with open(session_file(payload.get("session_id"), ".edits"), "a", encoding="utf-8") as handle:
+            handle.write("".join(path + "\n" for path in generated))
+        return
     path = (payload.get("tool_input") or {}).get("file_path") or (payload.get("tool_input") or {}).get("notebook_path")
     if not path:
         return

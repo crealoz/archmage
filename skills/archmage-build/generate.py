@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """Generate a Magento 2 module from a JSON spec. Python 3, standard library only.
 
-    generate.py spec.json --root <magento root> [--dry-run]
+    generate.py spec.json --root <magento root> --tests [--dry-run]    the unit tests, first
+    generate.py spec.json --root <magento root> [--dry-run]            the code that makes them pass
 
-The spec format is documented in SKILL.md. Nothing is written when the spec is wrong or when one of
-the files already exists: the generated code belongs to the developer, it is never generated twice.
+The spec format is documented in SKILL.md. Each step keeps its spec in the module. Run again with a changed
+spec, it applies the difference between the two specs to the files, like a git merge: the generated code belongs
+to the developer, what they changed stays. Nothing is written when the spec is wrong.
 """
 import argparse
+import copy
 import hashlib
 import json
 import os
 import re
 import string
+import subprocess
 import sys
+import tempfile
 from xml.sax.saxutils import escape
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
@@ -100,13 +105,17 @@ def text(where, value):
     return value.strip()
 
 
-def load_spec(path):
-    """Read and check the spec, fill in the defaults."""
+def read_json(path):
     try:
         with open(path, encoding="utf-8") as handle:
-            spec = json.load(handle)
+            return json.load(handle)
     except (OSError, ValueError) as error:
         raise SpecError("cannot read %s: %s" % (path, error))
+
+
+def check_spec(raw):
+    """Return a copy of the spec, checked, with the defaults filled in."""
+    spec = copy.deepcopy(raw)
     only_keys("spec", spec, ("vendor", "module", "entity"), ("order_field",))
     for key in ("vendor", "module"):
         if not isinstance(spec[key], str) or not PASCAL.match(spec[key]):
@@ -324,6 +333,57 @@ def whitelist(names, fields, order):
     return json.dumps(tables, indent=4)
 
 
+def samples(fields):
+    """A valid value for each field, as PHP and JSON can both write it."""
+    values = {"text": "Sample", "email": "sample@example.com", "textarea": "Some text", "bool": True, "int": 3, "decimal": 1.5}
+    return {field["name"]: values[field["type"]] for field in fields}
+
+
+def php_array(values):
+    return "[" + ", ".join("'%s' => %s" % (k, "'%s'" % php(v) if isinstance(v, str) else json.dumps(v)) for k, v in values.items()) + "]"
+
+
+def test_blocks(fields, names):
+    """What the unit tests need to know about the fields."""
+    valid = samples(fields)
+    invalid, bad = [], []
+    for field in fields:
+        name, kind = field["name"], field["type"]
+
+        def refuse(why, value, where=invalid):
+            where.append("            '%s: %s' => [%s]," % (name, why, php_array(dict(valid, **{name: value}))))
+
+        if field["required"] and kind != "bool":
+            refuse("missing", None)
+        if field["required"] and kind in ("text", "email", "textarea"):
+            refuse("blank", "  ")
+        if kind == "email":
+            refuse("not an email", "nope")
+        if kind in ("text", "email"):
+            refuse("too long", "a" * 256)
+        if kind == "int":
+            refuse("too large", 2147483648)
+        if kind == "decimal":
+            refuse("too large", 1e16)
+        # What the REST check must refuse: a value of another type.
+        refuse("wrong type", {"bool": "maybe", "int": "3x", "decimal": "x"}.get(kind, 12), bad)
+    required = {f["name"]: valid[f["name"]] for f in fields if f["required"] and f["type"] != "bool"}
+    post = {k: ("1" if v is True else str(v)) for k, v in valid.items()}
+    rows = []
+    for field in fields:
+        notes = [n for n, on in (("required", field["required"] and field["type"] != "bool"), ("unique", field["unique"]),
+                                 ("255 characters at most", field["type"] in ("text", "email"))) if on]
+        if field["type"] == "bool":
+            notes.append("default %s" % json.dumps(field.get("default", False)))
+        rows.append("| `%s` | %s | %s |" % (field["name"], TYPES[field["type"]][0], ", ".join(notes)))
+    return {
+        "validData": php_array(valid), "requiredData": php_array(required), "formPost": php_array(post),
+        "invalidCases": "\n".join(invalid), "wrongTypeCases": "\n".join(bad),
+        "fieldNames": ", ".join("'%s'" % f["name"] for f in fields), "titleSample": valid[fields[0]["name"]],
+        "apiFields": "\n".join(rows), "apiBody": json.dumps({names["entityVar"]: valid}),
+    }
+
+
 def variables(spec):
     entity, fields, order = spec["entity"], spec["entity"]["fields"], spec["order_field"]
     name, module = entity["name"], spec["vendor"] + "_" + spec["module"]
@@ -353,7 +413,7 @@ def variables(spec):
         "aclResources": acl(names, order), "sequence": sequence, "packages": packages, "uniqueChecks": unique_checks(fields),
         "columns": ", ".join("'%s'" % c for c in [key] + [f["name"] for f in fields] + ["created_at", "updated_at"]),
     }
-    return dict(names, **blocks), flags
+    return dict(names, **blocks, **test_blocks(fields, names)), flags
 
 
 def render(template, values, flags):
@@ -363,12 +423,12 @@ def render(template, values, flags):
     return Template(template).substitute(values)
 
 
-def build(spec):
-    """Return {path relative to the module: content}."""
+def build(spec, part):
+    """Return {path relative to the module: content}; part is "code" or "tests"."""
     values, flags = variables(spec)
     files = {}
     for brick in ["entity"] + (["order-field"] if flags["order"] else []):
-        base = os.path.join(TEMPLATES, brick)
+        base = os.path.join(TEMPLATES, part, brick)
         for folder, _, names in os.walk(base):
             for name in sorted(names):
                 source = os.path.join(folder, name)
@@ -380,30 +440,128 @@ def build(spec):
     return files
 
 
+def check_change(old, new):
+    """Refuse the changes that lose data; return what the developer must know about the others."""
+    for name, before, after in (("vendor", old["vendor"], new["vendor"]), ("module", old["module"], new["module"]),
+                                ("entity.name", old["entity"]["name"], new["entity"]["name"])):
+        if before != after:
+            raise SpecError("%s was %s: a new name is a new module" % (name, before))
+    if old["order_field"] and not new["order_field"]:
+        raise SpecError("order_field was true: remove it by hand, the column and its data go with it")
+    fields = {f["name"]: f for f in new["entity"]["fields"]}
+    for field in old["entity"]["fields"]:
+        if field["name"] not in fields:
+            raise SpecError("field %s is gone: remove it by hand, the column and its data go with it" % field["name"])
+        if fields[field["name"]]["type"] != field["type"]:
+            raise SpecError("field %s: its type cannot change, the data is already stored" % field["name"])
+    known = {f["name"]: f for f in old["entity"]["fields"]}
+    notes = []
+    for name, field in fields.items():
+        before = known.get(name, {"required": False, "unique": False})
+        if field["required"] and field["type"] != "bool" and not before["required"]:
+            notes.append("%s is required: existing records have no value and cannot be saved again without one" % name)
+        if field["unique"] and not before["unique"]:
+            notes.append("%s is unique: setup:upgrade fails if existing records share a value%s"
+                         % (name, " (a new required field is empty in all of them)" if field["required"] and name not in known else ""))
+    return notes
+
+
+def merge(mine, before, after):
+    """Apply before -> after to mine. Return the text and whether a conflict is left in it."""
+    if mine == before or mine == after:
+        return after, False
+    with tempfile.TemporaryDirectory() as folder:
+        paths = []
+        for name, content in (("module", mine), ("before", before), ("after", after)):
+            paths.append(os.path.join(folder, name))
+            with open(paths[-1], "w", encoding="utf-8", newline="") as handle:
+                handle.write(content)
+        try:
+            done = subprocess.run(["git", "merge-file", "-p", "-L", "your module", "-L", "old spec", "-L", "new spec"] + paths,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        except OSError:
+            raise SpecError("git is needed to change files that were edited since they were generated")
+    if done.returncode > 127:
+        raise SpecError("git merge-file failed: %s" % done.stderr.decode("utf-8", "replace").strip())
+    return done.stdout.decode("utf-8"), done.returncode > 0
+
+
+def plan_change(module, old, new):
+    """Return ({path: content}, notes) to go from the files of one spec to those of another."""
+    files, notes = {}, []
+    for path in sorted(new):
+        before, after, target = old.get(path), new[path], os.path.join(module, path)
+        if before == after:
+            continue
+        if not os.path.lexists(target):
+            if before is None:
+                files[path] = after
+            else:
+                notes.append("%s was deleted from the module: left out" % path)
+            continue
+        if before is None:
+            raise SpecError("%s already exists and was not generated: move it first" % target)
+        with open(target, encoding="utf-8", newline="") as handle:
+            mine = handle.read()
+        content, conflict = merge(mine, before, after)
+        if content != mine:
+            files[path] = content
+        if conflict:
+            notes.append("CONFLICT in %s: keep the right lines between <<<<<<< and >>>>>>>" % path)
+    return files, notes
+
+
+def has_tests(module):
+    return any(name.endswith("Test.php") for _, _, names in os.walk(os.path.join(module, "Test")) for name in names)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("spec")
     parser.add_argument("--root", default=".", help="Magento root (default: current folder)")
+    parser.add_argument("--tests", action="store_true", help="write the unit tests; to do before the code")
     parser.add_argument("--dry-run", action="store_true", help="list the files, write nothing")
     args = parser.parse_args()
-    try:
-        spec = load_spec(args.spec)
-        files = build(spec)
-    except SpecError as error:
-        sys.exit("spec error: %s" % error)
+    part, notes = ("tests" if args.tests else "code"), []
     if not os.path.isdir(os.path.join(args.root, "app")):
         sys.exit("%s has no app/ folder: give the Magento root with --root" % os.path.abspath(args.root))
-    module = os.path.join(args.root, "app", "code", spec["vendor"], spec["module"])
-    existing = [path for path in sorted(files) if os.path.lexists(os.path.join(module, path))]
-    if existing:
-        sys.exit("nothing written, these files already exist in %s:\n  %s" % (module, "\n  ".join(existing)))
+    try:
+        raw = read_json(args.spec)
+        spec = check_spec(raw)
+        files = build(spec, part)
+        module = os.path.join(os.path.abspath(args.root), "app", "code", spec["vendor"], spec["module"])
+        kept = {"tests": os.path.join(module, "Test", "archmage-spec.json"), "code": os.path.join(module, "archmage-spec.json")}
+        if not args.tests:
+            if not os.path.exists(kept["tests"]):
+                if not has_tests(module):
+                    raise SpecError("the tests come first: run this with --tests, and see them fail")
+            elif check_spec(read_json(kept["tests"])) != spec:
+                raise SpecError("the tests of this module follow another spec: run this with --tests first")
+        if os.path.exists(kept[part]):
+            old = check_spec(read_json(kept[part]))
+            notes = check_change(old, spec)
+            files, more = plan_change(module, build(old, part), files)
+            notes += more
+        else:
+            existing = [path for path in sorted(files) if os.path.lexists(os.path.join(module, path))]
+            if existing:
+                raise SpecError("these files already exist in %s:\n  %s" % (module, "\n  ".join(existing)))
+    except SpecError as error:
+        sys.exit("nothing written: %s" % error)
     for path in sorted(files):
         if not args.dry_run:
             target = os.path.join(module, path)
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            with open(target, "x", encoding="utf-8") as handle:
+            with open(target, "w", encoding="utf-8", newline="") as handle:
                 handle.write(files[path])
         print(path)
+    if not args.dry_run:
+        os.makedirs(os.path.dirname(kept[part]), exist_ok=True)
+        with open(kept[part], "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
+    for note in notes:
+        print("! " + note)
+    # The Archmage hook reads this line to know which files to check.
     print("%d files %s %s" % (len(files), "would go to" if args.dry_run else "written to", module))
 
 
