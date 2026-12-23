@@ -7,6 +7,9 @@ has notes: an `around` plugin that should be an `after`, a cron job pointing at 
 does not exist, a collection loaded in a loop. The agent fixes its own work, using a playbook
 written for each rule, and leaves the legacy code alone unless you ask.
 
+It can also start the work: from a need in plain words, it builds an admin module with its tests,
+then reviews it with you. See [Building a module](#building-a-module).
+
 Magento 2, Adobe Commerce and Mage-OS. Free, MIT. Works in any agent harness.
 
 ## What is in the box
@@ -14,8 +17,10 @@ Magento 2, Adobe Commerce and Mage-OS. Free, MIT. Works in any agent harness.
 | | |
 |---|---|
 | **A skill** (`skills/archmage/`) | How to check a change, and 34 playbooks: what each rule looks for and how to fix it by hand. |
-| **A hook** (`hooks/`, Claude Code) | At the end of each turn, checks the Magento files the agent edited and sends findings back to it. |
-| **An agent** (`agents/archmage-remediate.md`) | For the other job: cleaning up an existing module rule by rule. |
+| **A generator** (`skills/archmage-build/`) | Turns a business need into a short spec, then into a module: unit tests first, code second. |
+| **A review** (`skills/archmage-refine/`) | Compares a generated module with the need and proposes improvements. You pick. |
+| **A hook** (`hooks/`, Claude Code) | At the end of each turn, checks the Magento files the agent edited or generated and sends findings back to it. |
+| **Two agents** (`agents/`) | `archmage-remediate` cleans up an existing module rule by rule. `archmage-build` builds a module. |
 
 ## Install
 
@@ -26,8 +31,8 @@ Magento 2, Adobe Commerce and Mage-OS. Free, MIT. Works in any agent harness.
 /plugin install archmage@crealoz
 ```
 
-The hook needs `python3` on the machine (standard library only). Without it the hook does
-nothing and the skill still works. It uses `git`, when the project has it, to tell the lines
+The hook and the generator need `python3` on the machine (standard library only). Without it the
+hook does nothing and the skills still work: the agent writes the module by hand. It uses `git`, when the project has it, to tell the lines
 the agent changed from the ones that were already there.
 
 ### Cursor, Codex, Copilot and others
@@ -70,6 +75,29 @@ many of those fixes as patches in seconds, identical on every run, which matters
 project with hundreds of findings. It also adds two integrity checks (mview subscriptions and
 queue consumers). When Archmage detects it, the skill tells the agent how to use it. It is never
 required.
+
+## Building a module
+
+Say what you need: "I want to manage my loading docks in the admin and assign one to each order".
+
+1. The agent writes a **spec** of about fifteen lines, tells you what it decided for you, and waits
+   for your agreement.
+2. The generator writes the **unit tests**. The agent runs them and sees them fail.
+3. The generator writes the **code**: table, repository, grid, form, permissions, menu, REST API and
+   its documentation (`API.md`). On request, a field on the order too: order page, grid column with
+   filter, mass action and API.
+4. The agent adds by hand what a spec cannot say, runs the tests, checks the result, and offers the
+   review.
+
+The spec stays in the module. To add a field later, the agent changes the spec and runs the generator
+again: only the difference is merged, and your own changes stay. This step needs `git`.
+
+- Field types: text, long text, email, yes/no, integer, decimal. One entity per module, one value per order.
+- Removing a field or changing its type is refused, because its data would be lost.
+- The REST API refuses unknown fields and wrong types. SOAP and bulk requests do not have this check.
+- Running the tests needs a Magento installation; writing the files does not.
+- With an order field, EasyAudit reports `specificClassInjection` on `MassAction\Filter`: Magento has
+  no interface for it, leave it.
 
 ## Settings
 
@@ -122,6 +150,7 @@ the agent can work without it.
 
 ```bash
 tests/hook-test.sh                                                  # hook, playbook mode
+tests/generate-test.sh                                              # module generator
 EASYAUDIT_CMD="php /path/to/easyaudit-cli/bin/easyaudit" tests/hook-test.sh   # plus EasyAudit mode
 claude plugin validate .
 claude --plugin-dir . # try it in a Magento project
