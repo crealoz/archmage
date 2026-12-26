@@ -29,6 +29,9 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python3 --version
       - run: tests/hook-test.sh
+      - run: tests/generate-test.sh
+      - run: tests/contract-test.sh
+      - run: tests/css-test.sh
 
   easyaudit:
     name: Hook with EasyAudit
