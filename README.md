@@ -8,7 +8,9 @@ does not exist, a collection loaded in a loop. The agent fixes its own work, usi
 written for each rule, and leaves the legacy code alone unless you ask.
 
 It can also start the work: from a need in plain words, it builds an admin module with its tests,
-then reviews it with you. See [Building a module](#building-a-module).
+then reviews it with you. See [Building a module](#building-a-module). When customers see the feature
+too, it settles first what passes between the logic and the page. See
+[Building a storefront feature](#building-a-storefront-feature).
 
 Magento 2, Adobe Commerce and Mage-OS. Free, MIT. Works in any agent harness.
 
@@ -19,8 +21,10 @@ Magento 2, Adobe Commerce and Mage-OS. Free, MIT. Works in any agent harness.
 | **A skill** (`skills/archmage/`) | How to check a change, and 34 playbooks: what each rule looks for and how to fix it by hand. |
 | **A generator** (`skills/archmage-build/`) | Turns a business need into a short spec, then into a module: unit tests first, code second. |
 | **A review** (`skills/archmage-refine/`) | Compares a generated module with the need and proposes improvements. You pick. |
+| **A project lead** (`skills/archmage-lead/`) | For a feature with logic and something to show: writes the contract between the two, then has both sides built against it. |
+| **A front method** (`skills/archmage-front/`) | Writes storefront pages for Luma, Hyvä and Breeze with the CSS the project already has. |
 | **A hook** (`hooks/`, Claude Code) | At the end of each turn, checks the Magento files the agent edited or generated and sends findings back to it. |
-| **Two agents** (`agents/`) | `archmage-remediate` cleans up an existing module rule by rule. `archmage-build` builds a module. |
+| **Three agents** (`agents/`) | `archmage-remediate` cleans up an existing module rule by rule. `archmage-build` builds a module, `archmage-front` its storefront side. |
 
 ## Install
 
@@ -31,8 +35,8 @@ Magento 2, Adobe Commerce and Mage-OS. Free, MIT. Works in any agent harness.
 /plugin install archmage@crealoz
 ```
 
-The hook and the generator need `python3` on the machine (standard library only). Without it the
-hook does nothing and the skills still work: the agent writes the module by hand. It uses `git`, when the project has it, to tell the lines
+The hook, the generator, the contract and the CSS check need `python3` on the machine (standard library
+only). Without it the hook does nothing and the agent writes the module by hand. It uses `git`, when the project has it, to tell the lines
 the agent changed from the ones that were already there.
 
 ### Cursor, Codex, Copilot and others
@@ -99,6 +103,25 @@ again: only the difference is merged, and your own changes stay. This step needs
 - With an order field, EasyAudit reports `specificClassInjection` on `MassAction\Filter`: Magento has
   no interface for it, leave it.
 
+## Building a storefront feature
+
+Say what you need: "I want customers to have a text engraved on a product, and to see it on the order".
+
+1. The agent writes a **contract**: what each block shows, its states, what the customer can send, each refusal
+   with its message, where else the data appears, and examples. It waits for your agreement. A script refuses a
+   contract whose examples leave out a case that usually comes back at the end: nothing to show, the longest text,
+   a free price, many rows.
+2. From the contract, the script writes the **interfaces**, the **tests**, and a throwaway **preview module** that
+   answers with the examples.
+3. The logic and the pages are built against it, by two agents at the same time when both sides are large.
+4. The agent puts them together, removes the preview, and goes through the whole journey in the real pages.
+
+- The page is written with the classes the project already has. The hook lists each new class, as a `note`: the
+  agent replaces it or says why it is needed.
+- The preview needs a Magento installation in developer mode. Never commit it.
+- The classes are read from the source files. One that comes from an npm package that is not installed is
+  reported as new.
+
 ## Settings
 
 | Variable | Effect |
@@ -151,6 +174,8 @@ the agent can work without it.
 ```bash
 tests/hook-test.sh                                                  # hook, playbook mode
 tests/generate-test.sh                                              # module generator
+tests/contract-test.sh                                              # contract between logic and pages
+tests/css-test.sh                                                   # CSS inventory and check
 EASYAUDIT_CMD="php /path/to/easyaudit-cli/bin/easyaudit" tests/hook-test.sh   # plus EasyAudit mode
 claude plugin validate .
 claude --plugin-dir . # try it in a Magento project

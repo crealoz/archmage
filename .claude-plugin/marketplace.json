@@ -6,7 +6,7 @@
     {
       "name": "archmage",
       "source": "./",
-      "description": "Magento 2 checks and fix playbooks, run after every agent edit. Also builds admin modules from a short spec, tests first."
+      "description": "Magento 2 checks and fix playbooks, run after every agent edit. Also builds admin modules from a short spec, tests first, and storefront features from a contract."
     }
   ]
 }
