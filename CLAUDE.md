@@ -5,9 +5,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 Archmage is a Claude Code plugin (also usable from other agents via `docs/agents-snippet.md`) that
-makes a coding agent check the Magento 2 code it just edited. It is mostly prose: a skill, 34
-playbooks and one agent prompt. The executable code is the hook (`hooks/archmage_hook.py`) and a
-report summary script (`skills/archmage/summarize.py`), both Python 3, standard library only. There is no build step and no dependency to install.
+makes a coding agent check the Magento 2 code it just edited, and builds admin modules from a spec.
+It is mostly prose: five skills, 34 playbooks and three agent prompts. The executable code is the hook
+(`hooks/archmage_hook.py`), the module generator (`skills/archmage-build/generate.py`), the contract
+script (`skills/archmage-lead/contract.py`), the CSS script (`skills/archmage-front/css.py`) and a
+report summary script (`skills/archmage/summarize.py`), all Python 3, standard library only. There is no build step and no dependency to install.
 
 It is the companion of EasyAudit (`../easyaudit-cli`, sponsors edition in
 `../easyaudit-cli-sponsors`), which is optional at runtime: Archmage never installs or downloads it.
