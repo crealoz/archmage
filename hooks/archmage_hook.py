@@ -9,6 +9,7 @@ With EasyAudit: run it, keep only findings on the lines the agent changed, hand 
 the playbook for each rule. Without it: ask the agent to self-check the files against the playbooks.
 A hook must never break a session, so every failure ends in a silent exit 0.
 """
+import hashlib
 import json
 import os
 import re
@@ -21,11 +22,16 @@ import tempfile
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL_DIR = os.path.join(PLUGIN_ROOT, "skills", "archmage")
 MAGENTO_EXT = (".php", ".phtml", ".xml", ".html")
+STYLE_EXT = (".css", ".less", ".scss")  # recorded for the CSS check only: no playbook and no EasyAudit rule reads them
+FRONT_DIR = os.path.join(PLUGIN_ROOT, "skills", "archmage-front")
+CSS_RULE = "archmageNewCssClass"
+CSS_TIMEOUT = 15      # seconds
 SKIP_DIRS = ("/vendor/", "/generated/", "/var/", "/pub/static/", "/node_modules/", "/.git/")
 MAX_ROUNDS = 3        # EasyAudit re-checks per turn before letting the agent stop
 MAX_LISTED = 15       # findings shown per round
 MAX_ELSEWHERE = 5     # files listed for the findings off the lines the agent changed
 PROFILE = os.path.join("var", "archmage", "profile.json")  # in the project; see "Project profile" in SKILL.md
+WARNINGS = []         # for the user, added to whatever this run answers
 LEVELS = ("error", "warning", "note")  # SARIF levels, most serious first; EasyAudit sets them
 SCAN_TIMEOUT = 120    # seconds
 HEAD_SCAN_TIMEOUT = 20  # seconds, for the HEAD version of the edited files; the Stop hook has 150 in all
@@ -47,8 +53,8 @@ def project_dir(payload):
 
 
 def is_magento_file(path):
-    """A PHP/phtml/XML file that sits inside a Magento module, theme or app/ tree."""
-    if not path.endswith(MAGENTO_EXT):
+    """A PHP/phtml/XML/CSS file that sits inside a Magento module, theme or app/ tree."""
+    if not path.endswith(MAGENTO_EXT + STYLE_EXT):
         return False
     norm = path.replace(os.sep, "/")
     if any(part in norm for part in SKIP_DIRS):
@@ -272,6 +278,23 @@ def run_scan(cmd, project, timeout=SCAN_TIMEOUT):
     return findings
 
 
+def new_css(project, paths):
+    """Classes the edited storefront files add to the project's CSS (skills/archmage-front/css.py), as findings."""
+    front = [path for path in paths if path.endswith(STYLE_EXT + (".phtml", ".html"))
+             and re.search(r"/view/(?:frontend|base)/|/design/frontend/", path.replace(os.sep, "/"))]
+    if not front:
+        return []
+    try:
+        done = subprocess.run([sys.executable, os.path.join(FRONT_DIR, "css.py"), "check", "--json", "--root", project]
+                              + front, capture_output=True, text=True, timeout=CSS_TIMEOUT)
+        rows = [] if "no frontend theme" in done.stderr else json.loads(done.stdout)
+    except Exception:
+        WARNINGS.append("Archmage: the CSS check failed or timed out; new classes were not looked for this turn.")
+        return []
+    return [{"rule": CSS_RULE, "level": "note", "message": "class `%s`: %s" % (row["class"], row["why"]),
+             "file": row["file"], "start": row["line"], "end": row["line"]} for row in rows]
+
+
 def already_in_head(cmd, project, paths):
     """How many times each (file, rule, message) is reported on the HEAD version of these files, scanned
     alone. Empty when that cannot be told: then nothing is taken for old. A cross-file rule (ACL, cron)
@@ -300,6 +323,8 @@ def already_in_head(cmd, project, paths):
 
 
 def emit(obj):
+    if WARNINGS:
+        obj = dict(obj, systemMessage="\n".join(filter(None, [obj.get("systemMessage")] + WARNINGS)))
     sys.stdout.write(json.dumps(obj))
     sys.exit(0)
 
@@ -310,6 +335,24 @@ def read_edits(session_id):
             return sorted({line.strip() for line in handle if line.strip()})
     except OSError:
         return []
+
+
+def load_rounds(session_id):
+    """Rounds done this turn, the files as they were at the last one, and the findings shown so far."""
+    try:
+        with open(session_file(session_id, ".rounds"), encoding="utf-8") as handle:
+            state = json.load(handle)
+        return int(state["rounds"]), dict(state["files"]), {tuple(key) for key in state["seen"]}
+    except Exception:
+        return 0, {}, set()
+
+
+def digest(path):
+    try:
+        with open(path, "rb") as handle:
+            return hashlib.sha256(handle.read()).hexdigest()
+    except OSError:
+        return ""
 
 
 def clear_turn(session_id):
@@ -416,12 +459,25 @@ def after_edit(payload):
     rel = lambda path: os.path.relpath(path, project) if path.startswith(project) else path
     cmd = find_easyaudit(project)
     disabled, accepted, _ = load_profile(project)
+    css = [] if CSS_RULE in disabled else [finding for finding in new_css(project, edits)
+                                           if not accepted_for(accepted, CSS_RULE, rel(finding["file"]))]
+    edits = [path for path in edits if not path.endswith(STYLE_EXT)]
+    if not edits and not css:
+        clear_turn(session_id)
+        return
 
     if not cmd:
         # Playbook mode: one reminder per turn, never a second block.
         clear_turn(session_id)
         if payload.get("stop_hook_active"):
             return
+        added = ""
+        if css:
+            added = ("\n\nThese classes are new to the project. Use one it already has, or say in one line why a new one is "
+                     "needed (method: %s):\n%s" % (os.path.join(FRONT_DIR, "SKILL.md"), "\n".join(
+                         "- %s:%d %s" % (rel(row["file"]), row["start"], row["message"]) for row in css[:MAX_LISTED])))
+        if not edits:
+            emit({"decision": "block", "reason": "Archmage: you edited stylesheets this turn." + added})
         listed = "\n".join("- " + rel(path) for path in edits[:30])
         profile = ""
         if disabled:
@@ -436,20 +492,17 @@ def after_edit(payload):
             "mean opening the other file). Fix anything your change introduced, using the playbook named in "
             "brackets (folder: %s), and tell the user in one line what you checked. Older problems are not yours: "
             "mention them, do not fix them unasked. If you already did this for these files, say so and finish.\n\n%s"
-        ) % (listed, os.path.join(SKILL_DIR, "playbooks"), checklist({file_kind(path) for path in edits}, disabled) + profile)})
+        ) % (listed, os.path.join(SKILL_DIR, "playbooks"), checklist({file_kind(path) for path in edits}, disabled) + profile + added)})
 
-    rounds_path = session_file(session_id, ".rounds")
-    try:
-        rounds = int(open(rounds_path).read().strip() or "0")
-    except (OSError, ValueError):
-        rounds = 0
-    findings = run_scan(cmd, project)
+    rounds, before, seen = load_rounds(session_id)
+    findings = run_scan(cmd, project) if edits else []
     if findings is None:  # scan failed or timed out: do not hold the agent hostage
         clear_turn(session_id)
         emit({"systemMessage": "Archmage: the EasyAudit scan failed or timed out; nothing was checked this turn."})
 
-    edited = set(edits)
-    ranges = {path: changed_lines(project, path) for path in edits}
+    findings += css  # already compared with HEAD, by css.py
+    edited = set(edits) | {finding["file"] for finding in css}
+    ranges = {path: changed_lines(project, path) for path in edited}
     mine, older, set_aside = [], [], 0
     for finding in findings:
         if finding["file"] not in edited:
@@ -457,13 +510,14 @@ def after_edit(payload):
         if finding["rule"] in disabled or accepted_for(accepted, finding["rule"], rel(finding["file"])):
             set_aside += 1
             continue
-        if touches(ranges[finding["file"]], finding["start"], finding["end"]):
+        if finding["rule"] == CSS_RULE or touches(ranges[finding["file"]], finding["start"], finding["end"]):
             mine.append(finding)
         else:
             older.append(finding)
     # A finding on a changed line may have been there before the change (a line reformatted, a comment
     # added). When HEAD already had as many of the same rule and message in that file, it is not the agent's.
-    tracked = sorted({finding["file"] for finding in mine if ranges[finding["file"]] is not None})
+    tracked = sorted({finding["file"] for finding in mine
+                      if ranges[finding["file"]] is not None and finding["rule"] != CSS_RULE})
     if tracked:
         head = already_in_head(cmd, project, tracked)
         now = {}
@@ -490,9 +544,17 @@ def after_edit(payload):
     if len(by_file) > MAX_ELSEWHERE:
         elsewhere += " (+%d file(s))" % (len(by_file) - MAX_ELSEWHERE)
 
+    # Shown in an earlier round, in a file not touched since: the agent chose to leave it, asking again only buries its
+    # report. An error can be fixed from another file (an ACL, a cron class), so it comes back as long as one changed.
+    identity = lambda finding: (finding["file"], finding["rule"], finding["message"])
+    files = {path: digest(path) for path in edited}
+    changed = {path for path in files if files[path] != before.get(path)}
+    left = [finding for finding in mine if identity(finding) in seen and finding["file"] not in changed
+            and not (changed and finding["level"] == "error")]
+    pending = [finding for finding in mine if finding not in left]
     # A `note` may stay with a reason, so notes alone send the agent back once per turn, not until they are gone.
-    only_notes = all(finding["level"] == "note" for finding in mine)
-    if not mine or rounds >= MAX_ROUNDS or (rounds and only_notes):
+    only_notes = all(finding["level"] == "note" for finding in pending)
+    if not pending or rounds >= MAX_ROUNDS or (rounds and only_notes):
         clear_turn(session_id)
         if mine:
             emit({"systemMessage": "Archmage: %d finding(s) remain on the edited lines after %d round(s). To keep one for good, "
@@ -503,16 +565,18 @@ def after_edit(payload):
                                    "the edited files: %s" % (len(older), elsewhere)})
         return
 
-    with open(rounds_path, "w") as handle:
-        handle.write(str(rounds + 1))
+    with open(session_file(session_id, ".rounds"), "w", encoding="utf-8") as handle:
+        json.dump({"rounds": rounds + 1, "files": files, "seen": sorted(seen | {identity(finding) for finding in mine})}, handle)
+    mine = pending
     rules = load_rules()
     lines = []
     for finding in mine[:MAX_LISTED]:
         playbook = rules.get(finding["rule"])
-        guide = os.path.join(SKILL_DIR, "playbooks", playbook) if playbook else "no playbook"
+        guide = os.path.join(SKILL_DIR, "playbooks", playbook) if playbook else (
+            os.path.join(FRONT_DIR, "SKILL.md") if finding["rule"] == CSS_RULE else "no playbook")
         lines.append("- %s  %s  %s\n  playbook: %s" % (where(finding), tag(finding), finding["message"], guide))
     more = len(mine) - MAX_LISTED
-    reason = "The Archmage has notes. EasyAudit found %d issue(s) on the lines you changed:\n%s" % (len(mine), "\n".join(lines))
+    reason = "The Archmage has notes. %d issue(s) on the lines you changed:\n%s" % (len(mine), "\n".join(lines))
     if more > 0:
         reason += "\n(+%d more of the same kind)" % more
     reason += ("\n\nThe level after each rule id is EasyAudit's: fix every `error`, then the `warning`s; a `note` may "
@@ -520,6 +584,8 @@ def after_edit(payload):
                "leave the code and tell the user why. A finding left in place comes back at the next edit of its file: "
                "to keep it for good, ask the user whether to record it as `accepted` in %s (format: 'Project profile' "
                "in %s). Do not write there unasked." % (PROFILE, os.path.join(SKILL_DIR, "SKILL.md")))
+    if left:
+        reason += "\n\n%d finding(s) you left in an earlier round are settled: do not go back to them." % len(left)
     if older:
         reason += ("\n\nElsewhere in the files you edited, not on your lines (%d): %s\nThese are not yours unless your "
                    "change caused one (a finding can sit on another line than its cause). Mention the count, do not "
@@ -550,6 +616,8 @@ def main():
         raise
     except Exception:
         pass
+    if WARNINGS:
+        emit({})
     sys.exit(0)
 
 

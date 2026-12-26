@@ -18,6 +18,8 @@ It is the companion of EasyAudit (`../easyaudit-cli`, sponsors edition in
 ```bash
 tests/hook-test.sh                                                           # hook, playbook mode
 tests/generate-test.sh                                                       # module generator (php -l when PHP is there)
+tests/contract-test.sh                                                       # contract between front and back
+tests/css-test.sh                                                            # CSS inventory and check
 EASYAUDIT_CMD="php ../easyaudit-cli/bin/easyaudit" tests/hook-test.sh        # plus EasyAudit mode
 claude plugin validate .                                                     # manifests
 claude --plugin-dir .                                                        # try it in a Magento project
@@ -67,7 +69,8 @@ State lives in `$CLAUDE_PLUGIN_DATA` (fallback: `<tmp>/archmage`) as `<session>.
   touched the line. A cross-file rule vanishes in that scan, so it stays "mine"; so does every
   finding of a kind the agent added one more of. Blocks only for "mine", sorted by SARIF level, with the inlined text of up to 3
   playbooks, at most `MAX_ROUNDS` (3) times per turn, and only once when nothing but `note`s is
-  left; the message says how to accept a finding in the profile. "Older" findings are listed in that
+  left. A finding already shown, in a file untouched since, was left on purpose: it is not listed again and does not block
+  (`.rounds` keeps the file hashes); an `error` comes back as long as any edited file changed. The message says how to accept a finding in the profile. "Older" findings are listed in that
   message; when they are alone they go to the user as a `systemMessage` and never block. An
   untracked file or a project without git counts as entirely changed. Levels come from the
   SARIF; do not add a severity table here.
@@ -130,6 +133,27 @@ a conditional block, `__Entity__` in a file name a value too.
   the difference into the files (`plan_change()`): changing a template does not update existing modules.
 - A template change needs its unit test in `templates/tests/`, and a check in a real Magento: `tests/generate-test.sh`
   only proves that the files are well-formed.
+
+### The contract and the preview
+
+`skills/archmage-lead/contract.py` turns a JSON contract (what a view shows, its states, actions, errors, examples) into
+the interface of each view model, red tests, and a throwaway `<Module>Preview` module. It imports `generate.py` for its
+template engine and helpers.
+
+- `FILLED` lists what is written once and then belongs to the back; everything else follows the contract at each run.
+- A contract is refused when its examples leave out a state, a null, a free price, a longest text, an empty or a long list, or
+  when it does not say where else the data shows up and what each refusal tells the customer: these are the late fixes, the
+  last three measured on a real run in December 2026. Do not relax it to make a contract pass.
+- The preview answers in developer mode only, and `--clean` removes only a folder that holds `archmage-preview.json`.
+
+### The CSS check
+
+`skills/archmage-front/css.py` reads sources, never compiled CSS: Tailwind's output already holds the class the agent just added.
+The project is what HEAD holds for the changed files, the disk for the others. The hook calls `check --json` for
+storefront files and reports each new class as a `note`, rule `archmageNewCssClass`. That id is ours: it is not in `rules.tsv`,
+has no playbook, and its guide is the `archmage-front` skill. Like any rule, the project profile can accept or disable it.
+Measured in December 2026: every class of Luma's compiled CSS was found; 38 of 806 for Hyvä were not, from an npm package
+that was not installed.
 
 ### Skill, agent, snippet
 

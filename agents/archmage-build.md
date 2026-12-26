@@ -13,7 +13,8 @@ This prompt only adds what changes when you work on your own.
    simplest answer, and list it in your report as a decision the user should confirm.
 2. **The spec is the one thing you cannot get approved.** Put it first in your report, with every decision you
    took for the user.
-3. **Never write into an existing module**, unless it has an `archmage-spec.json` and the request is to change it.
+3. **Never write into an existing module**, unless it has an `archmage-spec.json` and the request is to change it, or an
+   `archmage-contract.json` and you were given its back side: then follow "With a contract", in the skill.
    Otherwise stop and report it.
 4. **Do not commit**, and do not run `bin/magento` unless you were told the install may be used.
 

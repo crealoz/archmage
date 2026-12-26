@@ -96,6 +96,43 @@ bash_payload "python3 x/generate.py s.json --dry-run" "Plugin/Old.php
 [ -z "$(hook after-edit <<< '{"session_id":"g"}')" ] || fail "a dry run wrote nothing"
 echo "OK"
 
+echo "== new CSS classes"
+THEME="$TMP/proj/app/design/frontend/Acme/shop"; VIEW="$TMP/proj/app/code/Acme/Shop/view/frontend"
+mkdir -p "$THEME/web/css/source" "$VIEW/templates" "$VIEW/web/css/source"
+echo '<theme><title>Shop</title></theme>' > "$THEME/theme.xml"
+echo '.box { &-title { color: red; } }' > "$THEME/web/css/source/_theme.less"
+css_turn() { # css_turn <file>...
+  for file in "$@"; do hook record <<< "{\"session_id\":\"css\",\"tool_input\":{\"file_path\":\"$file\"}}"; done
+  hook after-edit <<< '{"session_id":"css"}'
+}
+echo '<div class="box-title">x</div>' > "$VIEW/templates/a.phtml"
+css_turn "$VIEW/templates/a.phtml" | grep -q 'new to the project' && fail "a class of the theme is not new"
+echo '<div class="box-title engraving">x</div>' > "$VIEW/templates/a.phtml"
+css_turn "$VIEW/templates/a.phtml" | grep -q 'class `engraving`' || fail "a class without CSS must be reported"
+echo '.engraving { color: red; }' > "$VIEW/web/css/source/_module.less"
+OUT="$(css_turn "$VIEW/web/css/source/_module.less")"
+echo "$OUT" | grep -q 'class `engraving`: created here' || fail "a class created in a stylesheet must be reported"
+echo "$OUT" | grep -q 'patterns below' && fail "a stylesheet alone needs no playbook checklist"
+echo '.box { color: blue; }' > "$THEME/web/css/source/_extend.less"
+echo '.box { color: green; }' > "$VIEW/web/css/source/_module.less"
+[ -z "$(css_turn "$VIEW/web/css/source/_module.less")" ] || fail "a stylesheet without a new class must not send the agent back"
+mkdir -p "$TMP/proj/var/archmage"
+echo '{"accepted":[{"rule":"archmageNewCssClass","file":"app/code/Acme/Shop/view/frontend/templates/a.phtml"}]}' > "$TMP/proj/var/archmage/profile.json"
+css_turn "$VIEW/templates/a.phtml" | grep -q 'new to the project' && fail "an accepted class must not be reported"
+rm -rf "$TMP/proj/var"
+# css.py that breaks is said to the user; css.py that has nothing to read (no theme) is not.
+mkdir -p "$TMP/broken/skills" && cp -r "$ROOT/skills/archmage" "$ROOT/skills/archmage-front" "$TMP/broken/skills/"
+echo 'raise ValueError' > "$TMP/broken/skills/archmage-front/css.py"
+OUT="$(CLAUDE_PLUGIN_ROOT="$TMP/broken" css_turn "$VIEW/web/css/source/_module.less")"
+echo "$OUT" | field systemMessage | grep -q 'CSS check failed' || fail "a CSS check that failed must be said"
+[ -z "$(echo "$OUT" | field decision)" ] || fail "a CSS check that failed must not send the agent back"
+OUT="$(CLAUDE_PLUGIN_ROOT="$TMP/broken" css_turn "$VIEW/templates/a.phtml")"
+[ "$(echo "$OUT" | field decision)" = block ] && echo "$OUT" | field systemMessage | grep -q 'CSS check failed' || fail "a CSS check that failed must not hide the rest"
+rm -rf "$TMP/proj/app/design"
+[ -z "$(css_turn "$VIEW/web/css/source/_module.less")" ] || fail "a project without a theme has nothing to say"
+rm -rf "$VIEW"
+echo "OK"
+
 echo "== project profile"
 PROFILE="$TMP/proj/var/archmage/profile.json"; mkdir -p "$(dirname "$PROFILE")"
 hook record <<< "{\"session_id\":\"p\",\"tool_input\":{\"file_path\":\"$OLD\"}}"
@@ -125,6 +162,48 @@ echo '{"runs":[{"results":[{"ruleId":"a","level":"error","locations":[{"physical
 python3 "$SUM" "$TMP/r.sarif" | grep -Eq '^a \[error\] +2 +2$' || fail "the summary must count SARIF results by rule and level"
 echo '{"0":{"ruleId":"a","files":[{"file":"/p/x.php","severity":"high","count":3},{"file":"/p/y.php","severity":"low"}]},"metadata":{}}' > "$TMP/r.json"
 python3 "$SUM" "$TMP/r.json" | grep -q '^2 entries, 4 detections$' || fail "the summary must add the count of merged JSON entries"
+echo "OK"
+
+echo "== rounds, with a stand-in for EasyAudit"
+# It reports each line "// FIND <rule> <level>" of a PHP file.
+cat > "$TMP/fake.py" <<'PY'
+import glob, json, re, sys
+found = []
+for path in glob.glob(sys.argv[2] + "/**/*.php", recursive=True):
+    for number, line in enumerate(open(path, encoding="utf-8"), 1):
+        match = re.search(r"// FIND (\S+) (\w+)", line)
+        if match:
+            found.append({"ruleId": match[1], "level": match[2], "message": {"text": match[1]}, "locations": [{"physicalLocation": {
+                "artifactLocation": {"uri": path}, "region": {"startLine": number}}}]})
+json.dump({"runs": [{"results": found}]}, open([arg for arg in sys.argv if arg.startswith("--output=")][0][9:], "w"))
+PY
+ONE="$TMP/proj/app/code/Acme/Shop/One.php"; TWO="$TMP/proj/app/code/Acme/Shop/Two.php"
+begin() { # begin <session> <finding of One> <finding of Two>
+  echo "<?php // FIND $2" > "$ONE"; echo "<?php // FIND $3" > "$TWO"
+  for file in "$ONE" "$TWO"; do hook record <<< "{\"session_id\":\"$1\",\"tool_input\":{\"file_path\":\"$file\"}}"; done
+}
+stop() { ARCHMAGE_EASYAUDIT="python3 $TMP/fake.py" hook after-edit <<< "{\"session_id\":\"$1\",\"stop_hook_active\":${2:-true}}"; }
+blocked() { [ "$(echo "$OUT" | field decision)" = "block" ]; }
+begin r1 "slow warning" "odd warning"
+OUT="$(stop r1 false)"; blocked || fail "new findings must send the agent back"
+OUT="$(stop r1)"; [ -n "$OUT" ] && ! blocked || fail "findings left as they are must not send the agent back again"
+echo "$OUT" | field systemMessage | grep -q '^Archmage: 2 finding(s) remain' || fail "the user must be told what was left"
+begin r2 "slow warning" "odd warning"
+OUT="$(stop r2 false)"; echo '<?php' > "$TWO"
+OUT="$(stop r2)"; [ -n "$OUT" ] && ! blocked || fail "a warning left in an untouched file must not come back when another one is fixed"
+begin r3 "slow warning" "odd warning"
+OUT="$(stop r3 false)"; echo '// tried' >> "$TWO"
+OUT="$(stop r3)"; blocked || fail "a fix that did not work must send the agent back"
+echo "$OUT" | field reason | grep -q 'Two.php:1' || fail "the finding that was not fixed must be listed"
+echo "$OUT" | field reason | grep -q 'One.php:1' && fail "a finding left on purpose must not be listed again"
+echo "$OUT" | field reason | grep -q '^1 finding(s) you left' || fail "the agent must know that the other one is settled"
+echo '// tried' >> "$TWO"; OUT="$(stop r3)"; blocked || fail "third round"
+echo '// tried' >> "$TWO"; OUT="$(stop r3)"; blocked && fail "never more than three rounds"
+begin r4 "broken error" "odd warning"
+OUT="$(stop r4 false)"; echo '<?php' > "$TWO"
+OUT="$(stop r4)"; blocked || fail "an error may depend on another file: it must come back when one changed"
+OUT="$(stop r4)"; [ -n "$OUT" ] && ! blocked || fail "an error left with nothing changed must let the agent stop"
+rm -f "$ONE" "$TWO"
 echo "OK"
 
 if [ -n "${EASYAUDIT_CMD:-}" ]; then
