@@ -23,9 +23,21 @@ from xml.sax.saxutils import escape
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
 SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 PASCAL = re.compile(r"^[A-Z][A-Za-z0-9]*$")
-# Fields the generated class or AbstractModel already uses.
-RESERVED = {"id", "data", "resource", "collection", "created_at", "updated_at", "resource_collection",
+# Fields the generated class, AbstractModel or PHP (the constant CLASS, the parameter $this) already uses.
+RESERVED = {"class", "this", "id", "data", "resource", "collection", "created_at", "updated_at", "resource_collection",
             "resource_name", "id_field_name", "event_prefix", "stored_data", "orig_data", "cache_tags", "entity_id"}
+# Words PHP refuses as the name of a class.
+PHP_WORDS = set(
+    "abstract and array as bool break callable case catch class clone const continue declare default die do echo else "
+    "elseif empty enddeclare endfor endforeach endif endswitch endwhile eval exit extends false final finally float fn for "
+    "foreach function global goto if implements include instanceof insteadof int interface isset iterable list match mixed "
+    "namespace never new null object or parent print private protected public readonly require return self static string "
+    "switch throw trait true try unset use var void while xor yield".split())
+# Entities whose classes or parameters would be named like others in the generated files.
+TAKEN = ("abstract_collection", "abstract_db", "abstract_model", "adapter", "collection", "collection_factory",
+         "collection_processor", "collection_processor_interface", "data_provider", "delete", "filter", "filter_group",
+         "input_exception", "localized_exception", "no_such_entity_exception", "object_manager", "order", "save",
+         "search_criteria", "search_criteria_interface", "search_results", "test_case", "this")
 # type: php type, db_schema column, form dataType, grid filter
 TYPES = {
     "text": ("string", 'xsi:type="varchar" length="255"', "text", "text"),
@@ -72,6 +84,17 @@ def pascal(name):
 
 def camel(name):
     return name[:1] + pascal(name)[1:]
+
+
+def flat(name):
+    """PHP does not see the case of a class or a method: a_1 and a1 both give getA1(), and IsSet is isset."""
+    return name.replace("_", "")
+
+
+def class_name(where, name, taken):
+    if flat(name) in PHP_WORDS.union(map(flat, taken)):
+        raise SpecError("%s: PHP or the generated files already use the name %s. Say more, like product_%s"
+                        % (where, pascal(name), name))
 
 
 def php(text):
@@ -124,6 +147,7 @@ def check_spec(raw):
     only_keys("entity", entity, ("name", "label", "label_plural", "fields"), ("api_path", "menu_parent"))
     if not isinstance(entity["name"], str) or not SNAKE.match(entity["name"]):
         raise SpecError("entity.name must look like delivery_slot")
+    class_name("entity.name", entity["name"], TAKEN)
     text("entity.label", entity["label"])
     text("entity.label_plural", entity["label_plural"])
     entity.setdefault("api_path", entity["name"].replace("_", "-") + "s")
@@ -137,13 +161,13 @@ def check_spec(raw):
         raise SpecError("entity.menu_parent must look like Magento_Sales::sales_operation")
     if not isinstance(entity["fields"], list) or not entity["fields"]:
         raise SpecError("entity.fields must be a non-empty list")
-    seen = {entity["name"] + "_id"}
+    seen = set(map(flat, RESERVED | {entity["name"] + "_id"}))
     for field in entity["fields"]:
         only_keys("field", field, ("name", "type", "label"), ("required", "unique", "default"))
         name = field["name"]
-        if not isinstance(name, str) or not SNAKE.match(name) or name in RESERVED or name in seen:
-            raise SpecError("field name %r is invalid, reserved or used twice" % (name,))
-        seen.add(name)
+        if not isinstance(name, str) or not SNAKE.match(name) or flat(name) in seen:
+            raise SpecError("field name %r is invalid, reserved or used twice (a_1 and a1 are the same for PHP)" % (name,))
+        seen.add(flat(name))
         if field["type"] not in TYPES:
             raise SpecError("field %s: type must be one of %s" % (name, ", ".join(TYPES)))
         text("label of " + name, field["label"])

@@ -71,6 +71,7 @@ One `view` per block shown. In a temporary folder:
 - `states`, `errors` and `examples` are where late fixes come from. Think of: nothing yet, in progress, refused,
   expired, not allowed, the longest text, accents, no image, no row, many rows. The script refuses a contract
   whose examples leave out a state, a null, a free price, a longest text, an empty list or a list of several rows.
+  The fields of a row count too.
 
 **Show the contract in plain words and wait for the user's agreement**, with what you decided for them.
 
@@ -86,6 +87,7 @@ python3 <this skill's folder>/contract.py <contract.json> --root <magento root>
 
 The preview needs an installed module and developer mode. Ask before you run `module:enable` and `setup:upgrade`,
 and name the two modules: `module:enable --all` would turn on what the project turned off.
+**Never commit the preview**, nor its line in `app/etc/config.php`: in production, every page that uses the view model would answer 404.
 
 ## 4. Share out the work
 

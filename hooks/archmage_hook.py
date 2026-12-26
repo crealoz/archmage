@@ -31,6 +31,7 @@ MAX_ROUNDS = 3        # EasyAudit re-checks per turn before letting the agent st
 MAX_LISTED = 15       # findings shown per round
 MAX_ELSEWHERE = 5     # files listed for the findings off the lines the agent changed
 PROFILE = os.path.join("var", "archmage", "profile.json")  # in the project; see "Project profile" in SKILL.md
+WARNINGS = []         # for the user, added to whatever this run answers
 LEVELS = ("error", "warning", "note")  # SARIF levels, most serious first; EasyAudit sets them
 SCAN_TIMEOUT = 120    # seconds
 HEAD_SCAN_TIMEOUT = 20  # seconds, for the HEAD version of the edited files; the Stop hook has 150 in all
@@ -286,8 +287,9 @@ def new_css(project, paths):
     try:
         done = subprocess.run([sys.executable, os.path.join(FRONT_DIR, "css.py"), "check", "--json", "--root", project]
                               + front, capture_output=True, text=True, timeout=CSS_TIMEOUT)
-        rows = json.loads(done.stdout)
-    except Exception:  # no theme in this project, or too slow: nothing to say
+        rows = [] if done.returncode == 2 else json.loads(done.stdout)  # 2: css.py says why not, no theme for example
+    except Exception:
+        WARNINGS.append("Archmage: the CSS check failed or timed out; new classes were not looked for this turn.")
         return []
     return [{"rule": CSS_RULE, "level": "note", "message": "class `%s`: %s" % (row["class"], row["why"]),
              "file": row["file"], "start": row["line"], "end": row["line"]} for row in rows]
@@ -321,6 +323,8 @@ def already_in_head(cmd, project, paths):
 
 
 def emit(obj):
+    if WARNINGS:
+        obj = dict(obj, systemMessage="\n".join(filter(None, [obj.get("systemMessage")] + WARNINGS)))
     sys.stdout.write(json.dumps(obj))
     sys.exit(0)
 
@@ -612,6 +616,8 @@ def main():
         raise
     except Exception:
         pass
+    if WARNINGS:
+        emit({})
     sys.exit(0)
 
 

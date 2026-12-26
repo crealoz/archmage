@@ -18,7 +18,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "archmage-build"))
-from generate import PASCAL, SNAKE, SpecError, camel, only_keys, pascal, php, read_json, render, text  # noqa: E402
+from generate import PASCAL, SNAKE, SpecError, camel, class_name, only_keys, pascal, php, read_json, render, text  # noqa: E402
 
 SCALARS = {"string": str, "url": str, "price": str, "int": int, "float": (int, float), "bool": bool}
 TYPE = re.compile(r"^(string|url|price|int|float|bool)(?::(\d+))?(\?)?$")
@@ -26,10 +26,12 @@ PRICE_NAME = re.compile(r"(?:^|_)(?:price|surcharge|fee|cost|subtotal|total)$")
 # Written once, then filled in by hand.
 FILLED = ("Test/Unit/ViewModel/", "Test/Unit/Action/")
 MARK = "archmage-preview.json"
+# Views whose class or interface would be named like another in the preview.
+TAKEN = ("argument", "examples", "request", "request_interface", "url", "url_interface")
 
 
 class Field:
-    def __init__(self, where, name, kind):
+    def __init__(self, where, name, kind, shown=False):
         if not SNAKE.match(name) or name == "state":
             raise SpecError("%s: a field looks like preview_url, and is not `state`" % where)
         self.name, self.where, self.max, self.null, self.choices, self.rows = name, where, None, False, None, None
@@ -37,14 +39,15 @@ class Field:
             self.kind, self.choices = "string", [text(where, value) for value in kind["one_of"]]
         elif isinstance(kind, dict) and list(kind) == ["rows"] and isinstance(kind["rows"], dict) and kind["rows"]:
             self.kind = "rows"
-            self.rows = [Field("%s.%s" % (where, key), key, value) for key, value in kind["rows"].items()]
+            self.rows = [Field("%s.%s" % (where, key), key, value, shown) for key, value in kind["rows"].items()]
         else:
             match = TYPE.match(kind) if isinstance(kind, str) else None
             if not match or match.group(2) and match.group(1) != "string":
                 raise SpecError("%s: unknown type %s" % (where, json.dumps(kind)))
             self.kind, self.null = match.group(1), bool(match.group(3))
             self.max = int(match.group(2)) if match.group(2) else None
-            if self.kind == "string" and PRICE_NAME.search(name):
+            # A customer may send an amount as a number; what is shown arrives formatted. Not int: a total can be a count.
+            if self.kind in (("string", "float") if shown else ("string",)) and PRICE_NAME.search(name):
                 raise SpecError("%s: the type is `price`, or `price?` when it can be free" % where)
 
     def check(self, where, value):
@@ -66,6 +69,25 @@ class Field:
             raise SpecError("%s must be one of %s" % (where, ", ".join(self.choices)))
         if self.max and len(value) > self.max:
             raise SpecError("%s has more than %d characters" % (where, self.max))
+
+    def missing(self, name, seen):
+        """What the examples leave out; seen: every (state, value) they give to this field, in all the rows for a field of a row."""
+        values, out = [value for _, value in seen], []
+        if self.null and None not in values:
+            out.append("%s empty (null)" % name)
+        if self.kind == "price" and self.null and not any(
+                len({value is None for other, value in seen if other == state}) == 2 for state, _ in seen):
+            out.append("%s both paid and free (null) in the same state" % name)
+        if self.max and self.max not in [len(value) for value in values if value is not None]:
+            out.append("%s with %d characters, its longest" % (name, self.max))
+        if self.kind == "rows":
+            if [] not in values:
+                out.append("%s with no row" % name)
+            if not any(len(value) > 1 for value in values):
+                out.append("%s with several rows" % name)
+            for field in self.rows:
+                out += field.missing("%s.%s" % (name, field.name), [(state, row[field.name]) for state, value in seen for row in value])
+        return out
 
     def tidy(self, row):
         """0 written for a float would not be the same value in PHP."""
@@ -119,6 +141,7 @@ class View:
         self.name = raw["name"]
         if not isinstance(self.name, str) or not SNAKE.match(self.name):
             raise SpecError("view.name must look like order_engraving")
+        class_name("view.name", self.name, TAKEN)
         text("view.where", raw["where"])
         where = self.name
         if not isinstance(raw["elsewhere"], dict):
@@ -126,7 +149,7 @@ class View:
         self.elsewhere = {place: text("%s.elsewhere.%s" % (where, place), shown) for place, shown in raw["elsewhere"].items()}
         if not isinstance(raw["data"], dict) or not raw["data"]:
             raise SpecError("%s.data must be a non-empty object" % where)
-        self.fields = [Field("%s.data.%s" % (where, name), name, kind) for name, kind in raw["data"].items()]
+        self.fields = [Field("%s.data.%s" % (where, name), name, kind, shown=True) for name, kind in raw["data"].items()]
         self.states = self.names(where + ".states", raw["states"])
         if not self.states:
             raise SpecError("%s.states needs at least one state" % where)
@@ -151,7 +174,8 @@ class View:
                 self.actions[name] = (fields, messages)
         self.errors = sorted(errors)
         methods = ["getState"] + [field.getter() for field in self.fields] + ["get%sActionUrl" % pascal(name) for name in self.actions]
-        twice = sorted({name for name in methods if methods.count(name) > 1})
+        lower = [name.lower() for name in methods]  # PHP does not see the case
+        twice = sorted({name for name in methods if lower.count(name.lower()) > 1})
         if twice:
             raise SpecError("%s: two names give the same method %s" % (where, ", ".join(twice)))
         self.examples = raw["examples"]
@@ -178,18 +202,7 @@ class View:
         values = list(self.examples.values())
         missing = ["the state %s" % state for state in self.states if state not in [row["state"] for row in values]]
         for field in self.fields:
-            seen = [row[field.name] for row in values]
-            if field.null and None not in seen:
-                missing.append("%s empty (null)" % field.name)
-            if field.kind == "price" and field.null and not any(
-                    len({row[field.name] is None for row in values if row["state"] == state}) == 2 for state in self.states):
-                missing.append("%s both paid and free (null) in the same state" % field.name)
-            if field.max and field.max not in [len(value) for value in seen if value is not None]:
-                missing.append("%s with %d characters, its longest" % (field.name, field.max))
-            if field.kind == "rows" and [] not in seen:
-                missing.append("%s with no row" % field.name)
-            if field.kind == "rows" and not any(len(value) > 1 for value in seen):
-                missing.append("%s with several rows" % field.name)
+            missing += field.missing(field.name, [(row["state"], row[field.name]) for row in values])
         if missing:
             raise SpecError("%s.examples must also show: %s" % (self.name, "; ".join(missing)))
 

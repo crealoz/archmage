@@ -119,6 +119,31 @@ bad 's/"carrier_note"/"Carrier"/'
 bad 's/"type": "int"/"type": "money"/'
 bad 's/"name": "body"/"name": "title"/'
 bad 's/"name": "body"/"name": "data"/'
+bad 's/"name": "body"/"name": "class"/'
+bad 's/"name": "body"/"name": "a_1"/; s/"name": "contact"/"name": "a1"/'
+for name in return list is_set collection order; do bad "s/\"carrier_note\"/\"$name\"/"; done
 bad 's/"order_field"/"orderfield"/'
 bad 's/"required": true, "unique": true/"required": false/'
+# A template that imports a new class can make another entity name impossible: TAKEN must follow.
+python3 - "$ROOT/skills" "$TMP/spec.json" <<'PY' || fail "add this entity name to TAKEN in generate.py, or import the class under another name"
+import json, pathlib, re, sys
+sys.path.insert(0, sys.argv[1] + "/archmage-build")
+import generate as g
+raw, names = json.load(open(sys.argv[2])), set()
+def short(text): return re.findall(r"^use [\w\\]*?(?:\w+ as )?(\w+);", text, re.M)
+for path in pathlib.Path(g.TEMPLATES).rglob("*.php.tpl"):
+    for name in short(path.read_text()):
+        words = re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower().split("_")
+        names |= {"_".join(words[:i + 1]) for i in range(len(words))}
+clash = set()
+for name in filter(g.SNAKE.match, names):
+    raw["entity"]["name"] = name
+    try: spec = g.check_spec(raw)
+    except g.SpecError: continue
+    for path, text in [pair for part in ("tests", "code") for pair in g.build(spec, part).items() if pair[0].endswith(".php")]:
+        used = [n.lower() for n in short(text) + re.findall(r"^(?:abstract |final )*(?:class|interface) (\w+)", text, re.M)]
+        if len(set(used)) < len(used): clash.add("%s: %s" % (name, path))
+print("\n".join(sorted(clash)), end="")
+sys.exit(bool(clash) or len(names) < 50)
+PY
 echo "ALL GENERATOR CHECKS PASSED"
