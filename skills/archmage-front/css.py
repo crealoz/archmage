@@ -428,7 +428,7 @@ def main():
     parser.add_argument("--theme")
     parser.add_argument("--module")
     parser.add_argument("--json", action="store_true", help="check only")
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()  # parse_args() of Python 3.9 refuses files written after the options
     root = os.path.abspath(args.root)
     try:
         if args.action == "inventory":

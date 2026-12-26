@@ -287,7 +287,7 @@ def new_css(project, paths):
     try:
         done = subprocess.run([sys.executable, os.path.join(FRONT_DIR, "css.py"), "check", "--json", "--root", project]
                               + front, capture_output=True, text=True, timeout=CSS_TIMEOUT)
-        rows = [] if done.returncode == 2 else json.loads(done.stdout)  # 2: css.py says why not, no theme for example
+        rows = [] if "no frontend theme" in done.stderr else json.loads(done.stdout)
     except Exception:
         WARNINGS.append("Archmage: the CSS check failed or timed out; new classes were not looked for this turn.")
         return []
