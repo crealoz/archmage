@@ -9,6 +9,7 @@ With EasyAudit: run it, keep only findings on the lines the agent changed, hand 
 the playbook for each rule. Without it: ask the agent to self-check the files against the playbooks.
 A hook must never break a session, so every failure ends in a silent exit 0.
 """
+import hashlib
 import json
 import os
 import re
@@ -332,6 +333,24 @@ def read_edits(session_id):
         return []
 
 
+def load_rounds(session_id):
+    """Rounds done this turn, the files as they were at the last one, and the findings shown so far."""
+    try:
+        with open(session_file(session_id, ".rounds"), encoding="utf-8") as handle:
+            state = json.load(handle)
+        return int(state["rounds"]), dict(state["files"]), {tuple(key) for key in state["seen"]}
+    except Exception:
+        return 0, {}, set()
+
+
+def digest(path):
+    try:
+        with open(path, "rb") as handle:
+            return hashlib.sha256(handle.read()).hexdigest()
+    except OSError:
+        return ""
+
+
 def clear_turn(session_id):
     for suffix in (".edits", ".rounds"):
         try:
@@ -471,11 +490,7 @@ def after_edit(payload):
             "mention them, do not fix them unasked. If you already did this for these files, say so and finish.\n\n%s"
         ) % (listed, os.path.join(SKILL_DIR, "playbooks"), checklist({file_kind(path) for path in edits}, disabled) + profile + added)})
 
-    rounds_path = session_file(session_id, ".rounds")
-    try:
-        rounds = int(open(rounds_path).read().strip() or "0")
-    except (OSError, ValueError):
-        rounds = 0
+    rounds, before, seen = load_rounds(session_id)
     findings = run_scan(cmd, project) if edits else []
     if findings is None:  # scan failed or timed out: do not hold the agent hostage
         clear_turn(session_id)
@@ -525,9 +540,17 @@ def after_edit(payload):
     if len(by_file) > MAX_ELSEWHERE:
         elsewhere += " (+%d file(s))" % (len(by_file) - MAX_ELSEWHERE)
 
+    # Shown in an earlier round, in a file not touched since: the agent chose to leave it, asking again only buries its
+    # report. An error can be fixed from another file (an ACL, a cron class), so it comes back as long as one changed.
+    identity = lambda finding: (finding["file"], finding["rule"], finding["message"])
+    files = {path: digest(path) for path in edited}
+    changed = {path for path in files if files[path] != before.get(path)}
+    left = [finding for finding in mine if identity(finding) in seen and finding["file"] not in changed
+            and not (changed and finding["level"] == "error")]
+    pending = [finding for finding in mine if finding not in left]
     # A `note` may stay with a reason, so notes alone send the agent back once per turn, not until they are gone.
-    only_notes = all(finding["level"] == "note" for finding in mine)
-    if not mine or rounds >= MAX_ROUNDS or (rounds and only_notes):
+    only_notes = all(finding["level"] == "note" for finding in pending)
+    if not pending or rounds >= MAX_ROUNDS or (rounds and only_notes):
         clear_turn(session_id)
         if mine:
             emit({"systemMessage": "Archmage: %d finding(s) remain on the edited lines after %d round(s). To keep one for good, "
@@ -538,8 +561,9 @@ def after_edit(payload):
                                    "the edited files: %s" % (len(older), elsewhere)})
         return
 
-    with open(rounds_path, "w") as handle:
-        handle.write(str(rounds + 1))
+    with open(session_file(session_id, ".rounds"), "w", encoding="utf-8") as handle:
+        json.dump({"rounds": rounds + 1, "files": files, "seen": sorted(seen | {identity(finding) for finding in mine})}, handle)
+    mine = pending
     rules = load_rules()
     lines = []
     for finding in mine[:MAX_LISTED]:
@@ -556,6 +580,8 @@ def after_edit(payload):
                "leave the code and tell the user why. A finding left in place comes back at the next edit of its file: "
                "to keep it for good, ask the user whether to record it as `accepted` in %s (format: 'Project profile' "
                "in %s). Do not write there unasked." % (PROFILE, os.path.join(SKILL_DIR, "SKILL.md")))
+    if left:
+        reason += "\n\n%d finding(s) you left in an earlier round are settled: do not go back to them." % len(left)
     if older:
         reason += ("\n\nElsewhere in the files you edited, not on your lines (%d): %s\nThese are not yours unless your "
                    "change caused one (a finding can sit on another line than its cause). Mention the count, do not "

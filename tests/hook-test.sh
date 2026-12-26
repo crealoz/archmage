@@ -153,6 +153,48 @@ echo '{"0":{"ruleId":"a","files":[{"file":"/p/x.php","severity":"high","count":3
 python3 "$SUM" "$TMP/r.json" | grep -q '^2 entries, 4 detections$' || fail "the summary must add the count of merged JSON entries"
 echo "OK"
 
+echo "== rounds, with a stand-in for EasyAudit"
+# It reports each line "// FIND <rule> <level>" of a PHP file.
+cat > "$TMP/fake.py" <<'PY'
+import glob, json, re, sys
+found = []
+for path in glob.glob(sys.argv[2] + "/**/*.php", recursive=True):
+    for number, line in enumerate(open(path, encoding="utf-8"), 1):
+        match = re.search(r"// FIND (\S+) (\w+)", line)
+        if match:
+            found.append({"ruleId": match[1], "level": match[2], "message": {"text": match[1]}, "locations": [{"physicalLocation": {
+                "artifactLocation": {"uri": path}, "region": {"startLine": number}}}]})
+json.dump({"runs": [{"results": found}]}, open([arg for arg in sys.argv if arg.startswith("--output=")][0][9:], "w"))
+PY
+ONE="$TMP/proj/app/code/Acme/Shop/One.php"; TWO="$TMP/proj/app/code/Acme/Shop/Two.php"
+begin() { # begin <session> <finding of One> <finding of Two>
+  echo "<?php // FIND $2" > "$ONE"; echo "<?php // FIND $3" > "$TWO"
+  for file in "$ONE" "$TWO"; do hook record <<< "{\"session_id\":\"$1\",\"tool_input\":{\"file_path\":\"$file\"}}"; done
+}
+stop() { ARCHMAGE_EASYAUDIT="python3 $TMP/fake.py" hook after-edit <<< "{\"session_id\":\"$1\",\"stop_hook_active\":${2:-true}}"; }
+blocked() { [ "$(echo "$OUT" | field decision)" = "block" ]; }
+begin r1 "slow warning" "odd warning"
+OUT="$(stop r1 false)"; blocked || fail "new findings must send the agent back"
+OUT="$(stop r1)"; [ -n "$OUT" ] && ! blocked || fail "findings left as they are must not send the agent back again"
+echo "$OUT" | field systemMessage | grep -q '^Archmage: 2 finding(s) remain' || fail "the user must be told what was left"
+begin r2 "slow warning" "odd warning"
+OUT="$(stop r2 false)"; echo '<?php' > "$TWO"
+OUT="$(stop r2)"; [ -n "$OUT" ] && ! blocked || fail "a warning left in an untouched file must not come back when another one is fixed"
+begin r3 "slow warning" "odd warning"
+OUT="$(stop r3 false)"; echo '// tried' >> "$TWO"
+OUT="$(stop r3)"; blocked || fail "a fix that did not work must send the agent back"
+echo "$OUT" | field reason | grep -q 'Two.php:1' || fail "the finding that was not fixed must be listed"
+echo "$OUT" | field reason | grep -q 'One.php:1' && fail "a finding left on purpose must not be listed again"
+echo "$OUT" | field reason | grep -q '^1 finding(s) you left' || fail "the agent must know that the other one is settled"
+echo '// tried' >> "$TWO"; OUT="$(stop r3)"; blocked || fail "third round"
+echo '// tried' >> "$TWO"; OUT="$(stop r3)"; blocked && fail "never more than three rounds"
+begin r4 "broken error" "odd warning"
+OUT="$(stop r4 false)"; echo '<?php' > "$TWO"
+OUT="$(stop r4)"; blocked || fail "an error may depend on another file: it must come back when one changed"
+OUT="$(stop r4)"; [ -n "$OUT" ] && ! blocked || fail "an error left with nothing changed must let the agent stop"
+rm -f "$ONE" "$TWO"
+echo "OK"
+
 if [ -n "${EASYAUDIT_CMD:-}" ]; then
   echo "== EasyAudit mode"
   # A rule added to the CLI needs a playbook. Checked from the CLI source when EASYAUDIT_CMD points at a checkout:
