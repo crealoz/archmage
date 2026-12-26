@@ -17,6 +17,8 @@ It is the companion of EasyAudit (`../easyaudit-cli`, sponsors edition in
 ```bash
 tests/hook-test.sh                                                           # hook, playbook mode
 tests/generate-test.sh                                                       # module generator (php -l when PHP is there)
+tests/contract-test.sh                                                       # contract between front and back
+tests/css-test.sh                                                            # CSS inventory and check
 EASYAUDIT_CMD="php ../easyaudit-cli/bin/easyaudit" tests/hook-test.sh        # plus EasyAudit mode
 claude plugin validate .                                                     # manifests
 claude --plugin-dir .                                                        # try it in a Magento project
@@ -129,6 +131,26 @@ a conditional block, `__Entity__` in a file name a value too.
   the difference into the files (`plan_change()`): changing a template does not update existing modules.
 - A template change needs its unit test in `templates/tests/`, and a check in a real Magento: `tests/generate-test.sh`
   only proves that the files are well-formed.
+
+### The contract and the preview
+
+`skills/archmage-lead/contract.py` turns a JSON contract (what a view shows, its states, actions, errors, examples) into
+the interface of each view model, red tests, and a throwaway `<Module>Preview` module. It imports `generate.py` for its
+template engine and helpers.
+
+- `FILLED` lists what is written once and then belongs to the back; everything else follows the contract at each run.
+- A contract is refused when its examples leave out a state, a null, a longest text, an empty or a long list: these are
+  the late fixes. Do not relax it to make a contract pass.
+- The preview answers in developer mode only, and `--clean` removes only a folder that holds `archmage-preview.json`.
+
+### The CSS check
+
+`skills/archmage-front/css.py` reads sources, never compiled CSS: Tailwind's output already holds the class the agent just added.
+The project is what HEAD holds for the changed files, the disk for the others. The hook calls `check --json` for
+storefront files and reports each new class as a `note`, rule `archmageNewCssClass`. That id is ours: it is not in `rules.tsv`,
+has no playbook, and its guide is the `archmage-front` skill. Like any rule, the project profile can accept or disable it.
+Measured in December 2026: every class of Luma's compiled CSS was found; 38 of 806 for Hyvä were not, from an npm package
+that was not installed.
 
 ### Skill, agent, snippet
 

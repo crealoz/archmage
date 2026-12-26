@@ -271,9 +271,12 @@ class Known:
 
     def __init__(self, folders, changed=()):
         self.styled, self.used, self.wild, self.colors = {}, set(), [], set()
+        self.created = Known(()) if changed else None  # what the changed stylesheets define
         for folder in folders:
             for path in walk(folder, STYLES + TEMPLATES + (".js",)):
                 self.add(path, in_head(path) if path in changed else read(path))
+                if path in changed and path.endswith(STYLES):
+                    self.created.add(path, read(path))
 
     def add(self, path, source):
         if path.endswith(STYLES):
@@ -323,13 +326,15 @@ def check(root, wanted, files):
     knowns, result = [], []
     for line in lines:
         knowns.append((kind_of(line), Known(sources(root, line, modules), changed)))
-    for path, source in changed.items():
+    listed = set()  # classes already shown in the stylesheet that creates them
+    for path, source in sorted(changed.items(), key=lambda pair: not pair[0].endswith(STYLES)):
         before = in_head(path)
         if path.endswith(STYLES):
             old = css_classes(before)
             for name, line in css_classes(source).items():
                 if name not in old and not any(name in known.styled for _, known in knowns):
                     result.append((path, line, name, "created here"))
+                    listed.add(name)
             continue
         if not path.endswith(TEMPLATES):
             continue
@@ -340,8 +345,12 @@ def check(root, wanted, files):
                 continue
             seen.add(name)
             reasons = [judge(name, known, kind) for kind, known in fit]
-            if all(reasons):
+            if not all(reasons):
+                continue
+            if not any(known.created.has(name) for _, known in fit):
                 result.append((path, line, name, reasons[0]))
+            elif name not in listed:
+                result.append((path, line, name, "created here"))
     return result
 
 
