@@ -140,8 +140,9 @@ the interface of each view model, red tests, and a throwaway `<Module>Preview` m
 template engine and helpers.
 
 - `FILLED` lists what is written once and then belongs to the back; everything else follows the contract at each run.
-- A contract is refused when its examples leave out a state, a null, a longest text, an empty or a long list: these are
-  the late fixes. Do not relax it to make a contract pass.
+- A contract is refused when its examples leave out a state, a null, a free price, a longest text, an empty or a long list, or
+  when it does not say where else the data shows up and what each refusal tells the customer: these are the late fixes, the
+  last three measured on a real run in December 2026. Do not relax it to make a contract pass.
 - The preview answers in developer mode only, and `--clean` removes only a folder that holds `archmage-preview.json`.
 
 ### The CSS check

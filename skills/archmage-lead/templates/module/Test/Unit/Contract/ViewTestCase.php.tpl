@@ -13,6 +13,9 @@ abstract class %%{View}TestCase extends TestCase
 {
     public const EXAMPLES = %%{examples};
 
+    /** What the customer reads when something is refused */
+    public const MESSAGES = %%{messages};
+
     /**
      * The real view model, its dependencies set up so that it shows this example
      *
@@ -48,5 +51,22 @@ abstract class %%{View}TestCase extends TestCase
         ]);
         self::assertSame($example, $viewModel->toArray());
 %%{urls}
+    }
+
+    /**
+     * Green once each translation file of the module has every message
+     */
+    public function testMessagesCanBeTranslated(): void
+    {
+        $folder = dirname(__DIR__, 3) . '/i18n';
+        $missing = [];
+        foreach (glob($folder . '/*.csv') ?: [$folder . '/en_US.csv'] as $file) {
+            $rows = is_file($file) ? file($file, FILE_IGNORE_NEW_LINES) : [];
+            $known = array_map(static fn (string $row): string => (string)str_getcsv($row, ',', '"', '')[0], $rows);
+            foreach (array_diff(self::MESSAGES, $known) as $message) {
+                $missing[] = basename($file) . ': ' . $message;
+            }
+        }
+        self::assertSame([], $missing);
     }
 }

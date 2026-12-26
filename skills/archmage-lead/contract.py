@@ -20,8 +20,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "archmage-build"))
 from generate import PASCAL, SNAKE, SpecError, camel, only_keys, pascal, php, read_json, render, text  # noqa: E402
 
-SCALARS = {"string": str, "url": str, "int": int, "float": (int, float), "bool": bool}
-TYPE = re.compile(r"^(string|url|int|float|bool)(?::(\d+))?(\?)?$")
+SCALARS = {"string": str, "url": str, "price": str, "int": int, "float": (int, float), "bool": bool}
+TYPE = re.compile(r"^(string|url|price|int|float|bool)(?::(\d+))?(\?)?$")
+PRICE_NAME = re.compile(r"(?:^|_)(?:price|surcharge|fee|cost|subtotal|total)$")
 # Written once, then filled in by hand.
 FILLED = ("Test/Unit/ViewModel/", "Test/Unit/Action/")
 MARK = "archmage-preview.json"
@@ -43,6 +44,8 @@ class Field:
                 raise SpecError("%s: unknown type %s" % (where, json.dumps(kind)))
             self.kind, self.null = match.group(1), bool(match.group(3))
             self.max = int(match.group(2)) if match.group(2) else None
+            if self.kind == "string" and PRICE_NAME.search(name):
+                raise SpecError("%s: the type is `price`, or `price?` when it can be free" % where)
 
     def check(self, where, value):
         if value is None and self.null:
@@ -57,6 +60,8 @@ class Field:
             return
         if not isinstance(value, SCALARS[self.kind]) or isinstance(value, bool) != (self.kind == "bool"):
             raise SpecError("%s must be of type %s, not %s" % (where, self.kind, json.dumps(value)))
+        if self.kind == "price" and not value.strip():
+            raise SpecError("%s is a formatted price, or null (type price?) when there is none, not an empty text" % where)
         if self.choices and value not in self.choices:
             raise SpecError("%s must be one of %s" % (where, ", ".join(self.choices)))
         if self.max and len(value) > self.max:
@@ -71,7 +76,7 @@ class Field:
                 field.tidy(line)
 
     def php_type(self):
-        kind = {"rows": "array", "url": "string"}.get(self.kind, self.kind)
+        kind = {"rows": "array", "url": "string", "price": "string"}.get(self.kind, self.kind)
         return ("?" if self.null else "") + kind
 
     def doc_type(self):
@@ -88,6 +93,8 @@ class Field:
         facts = [self.name.replace("_", " ").capitalize()]
         if self.max:
             facts.append("%d characters at most" % self.max)
+        if self.kind == "price":
+            facts.append("formatted" + (", null when there is nothing to pay" if self.null else ""))
         if self.choices:
             facts.append("one of: " + ", ".join(self.choices))
         return ", ".join(facts)
@@ -108,28 +115,41 @@ def php_value(value, indent=8):
 
 class View:
     def __init__(self, raw):
-        only_keys("view", raw, ("name", "where", "data", "states", "examples"), ("actions",))
+        only_keys("view", raw, ("name", "where", "elsewhere", "data", "states", "actions", "examples"))
         self.name = raw["name"]
         if not isinstance(self.name, str) or not SNAKE.match(self.name):
             raise SpecError("view.name must look like order_engraving")
         text("view.where", raw["where"])
         where = self.name
+        if not isinstance(raw["elsewhere"], dict):
+            raise SpecError("%s.elsewhere is an object, {place: what it shows}, {} when the data stays in this block" % where)
+        self.elsewhere = {place: text("%s.elsewhere.%s" % (where, place), shown) for place, shown in raw["elsewhere"].items()}
         if not isinstance(raw["data"], dict) or not raw["data"]:
             raise SpecError("%s.data must be a non-empty object" % where)
         self.fields = [Field("%s.data.%s" % (where, name), name, kind) for name, kind in raw["data"].items()]
         self.states = self.names(where + ".states", raw["states"])
         if not self.states:
             raise SpecError("%s.states needs at least one state" % where)
-        self.actions = {}
-        if not isinstance(raw.get("actions", {}), dict) or not isinstance(raw["examples"], dict):
+        self.actions, self.messages, errors = {}, [], set()  # actions: the ones we answer; messages: of every action
+        if not isinstance(raw["actions"], dict) or not isinstance(raw["examples"], dict):
             raise SpecError("%s: actions and examples are objects" % where)
-        for name, action in raw.get("actions", {}).items():
+        for name, action in raw["actions"].items():
             at = "%s.actions.%s" % (where, name)
-            only_keys(at, action, ("in", "errors"))
+            only_keys(at, action, ("in", "errors"), ("by",))
             if not SNAKE.match(name) or not isinstance(action["in"], dict):
                 raise SpecError("%s: a name like save, and `in` is an object" % at)
-            self.actions[name] = ([Field(at + ".in", key, kind) for key, kind in action["in"].items()],
-                                  self.names(at + ".errors", action["errors"]))
+            if action.get("by", "magento") != "magento":
+                raise SpecError("%s.by is magento, for a form that Magento answers, or is left out" % at)
+            if not isinstance(action["errors"], dict):
+                raise SpecError("%s.errors gives each error its message, {} when it cannot fail" % at)
+            self.names(at + ".errors", list(action["errors"]))
+            messages = {error: text("%s.errors.%s" % (at, error), message) for error, message in action["errors"].items()}
+            self.messages += [message for message in messages.values() if message not in self.messages]
+            errors |= set(messages)
+            fields = [Field(at + ".in", key, kind) for key, kind in action["in"].items()]
+            if "by" not in action:
+                self.actions[name] = (fields, messages)
+        self.errors = sorted(errors)
         methods = ["getState"] + [field.getter() for field in self.fields] + ["get%sActionUrl" % pascal(name) for name in self.actions]
         twice = sorted({name for name in methods if methods.count(name) > 1})
         if twice:
@@ -161,6 +181,9 @@ class View:
             seen = [row[field.name] for row in values]
             if field.null and None not in seen:
                 missing.append("%s empty (null)" % field.name)
+            if field.kind == "price" and field.null and not any(
+                    len({row[field.name] is None for row in values if row["state"] == state}) == 2 for state in self.states):
+                missing.append("%s both paid and free (null) in the same state" % field.name)
             if field.max and field.max not in [len(value) for value in seen if value is not None]:
                 missing.append("%s with %d characters, its longest" % (field.name, field.max))
             if field.kind == "rows" and [] not in seen:
@@ -171,9 +194,8 @@ class View:
             raise SpecError("%s.examples must also show: %s" % (self.name, "; ".join(missing)))
 
     def variables(self, spec):
-        errors = sorted({error for _, names in self.actions.values() for error in names})
         constants = ["    public const STATE_%s = '%s';" % (state.upper(), state) for state in self.states]
-        constants += ["    public const ERROR_%s = '%s';" % (error.upper(), error) for error in errors]
+        constants += ["    public const ERROR_%s = '%s';" % (error.upper(), error) for error in self.errors]
         methods, fakes, getters = [], [], []
         everything = [("getState", "string", "string", "State, one of the STATE_ constants", "state")]
         everything += [(field.getter(), field.php_type(), field.doc_type(), field.says(), field.name) for field in self.fields]
@@ -190,7 +212,7 @@ class View:
             "ns": "%s\\%s" % (spec["vendor"], spec["module"]), "module": "%s_%s" % (spec["vendor"], spec["module"]),
             "View": pascal(self.name), "view": self.name, "where": spec["where"][self.name],
             "constants": "\n".join(constants), "methods": "\n\n".join(methods), "fakes": "\n\n".join(fakes),
-            "getters": "\n".join(getters), "examples": php_value(self.examples, 4),
+            "messages": php_value(self.messages, 4), "getters": "\n".join(getters), "examples": php_value(self.examples, 4),
             "types": php_value(dict([("state", "string")] + [(f.name, f.php_type()) for f in self.fields]), 4),
             "urls": "\n".join("        self::assertNotSame('', $viewModel->get%sActionUrl());" % pascal(name) for name in self.actions),
         }
@@ -209,9 +231,9 @@ def check_contract(raw):
     return views
 
 
-def template(name, values):
+def template(name, values, flags=None):
     with open(os.path.join(HERE, "templates", name + ".tpl"), encoding="utf-8") as handle:
-        return render(handle.read(), values, {})
+        return render(handle.read(), values, flags or {})
 
 
 def build(raw):
@@ -242,9 +264,9 @@ def build(raw):
         module["Test/Unit/ViewModel/%sTest.php" % values["View"]] = template("module/Test/Unit/ViewModel/ViewTest.php", values)
         preview["ViewModel/%s.php" % values["View"]] = template("preview/ViewModel/View.php", values)
         for name, (fields, errors) in view.actions.items():
-            more = dict(values, Action=pascal(name), action=name, errors=php_value(errors, 4),
+            more = dict(values, Action=pascal(name), action=name, errors=php_value(list(errors), 4),
                         inputs="\n".join(" * - %s: %s%s" % (f.name, f.doc_type(), " (%s)" % f.says() if f.max or f.choices else "") for f in fields) or " * - nothing")
-            module["Test/Unit/Contract/%s%sTestCase.php" % (values["View"], more["Action"])] = template("module/Test/Unit/Contract/ActionTestCase.php", more)
+            module["Test/Unit/Contract/%s%sTestCase.php" % (values["View"], more["Action"])] = template("module/Test/Unit/Contract/ActionTestCase.php", more, {"errors": errors})
             module["Test/Unit/Action/%s%sTest.php" % (values["View"], more["Action"])] = template("module/Test/Unit/Action/ActionTest.php", more)
     return module, preview
 
@@ -302,6 +324,9 @@ def main():
     for view in raw["views"]:
         print("/%s?view=%s&example=<%s>" % (route, view["name"], "|".join(view["examples"])))
         print("/%s/sheet?view=%s&width=390,1280   all the examples at once" % (route, view["name"]))
+    places = ["  %s: %s" % pair for view in raw["views"] for pair in view["elsewhere"].items()]
+    if places:
+        print("\nThe preview does not show these. Look at each in the real pages, with the longest text:\n" + "\n".join(places))
     return 0
 
 

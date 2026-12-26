@@ -57,11 +57,11 @@ class Examples
     }
 
     /**
-     * Errors an action can answer
+     * Errors an action can answer, with their message
      *
      * @param string $view
      * @param string $action
-     * @return string[]
+     * @return array<string, string>
      */
     public function errors(string $view, string $action): array
     {

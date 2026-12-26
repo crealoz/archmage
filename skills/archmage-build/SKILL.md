@@ -68,10 +68,12 @@ this version: edit it by hand.
 When the module has an `archmage-contract.json` (`archmage-lead` skill), someone else writes what the customer sees, maybe right
 now. You write the rest:
 
-- For each view, the class behind `ViewModel\<View>Interface`, bound by a `<preference>` in `etc/di.xml`; for each action, a
-  POST controller; the storage, and the journey of the data to the order, the admin and the emails.
+- For each view, the class behind `ViewModel\<View>Interface`, bound by a `<preference>` in `etc/frontend/di.xml`; for each action, a
+  POST controller, or, when it is `"by": "magento"`, the check that refuses it wherever the request comes from (page, REST, GraphQL); the storage, and the journey of the data to the order, the admin and the emails.
 - **Start with the tests**: they are in `Test/Unit/ViewModel` and `Test/Unit/Action`, red. Fill in `viewModel()` and `act()` with the
-  real class and its dependencies set up to show each example. Do not touch `Test/Unit/Contract`.
+  real class and its dependencies set up to show each example. Do not touch `Test/Unit/Contract`. `testMessagesCanBeTranslated` turns green with the front's `i18n/`, not with your work.
+  An action by Magento has no test written for you: write one per error.
+- Throw the messages of the contract as they are, `__('...')` around them.
 - An action answers `{"ok": true, "data": <toArray()>}` or, with a status of 4xx, `{"ok": false, "error": "<name>", "message": "<for the customer>"}`.
   Check again on the server whatever the page checks, **and that the order, quote or address belongs to this customer**.
 - `getState()` and the data come from the same reading: a page must not say two things.

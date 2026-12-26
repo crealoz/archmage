@@ -74,6 +74,9 @@ When the module has an `archmage-contract.json`, the data is not your concern:
 - Look at your work on the preview, before the data exists:
   `/<vendor>-<module>-preview/sheet?view=<view>`, with `&template=hyva/<view>` and `&___store=<code>` for another theme,
   `&error=<error>` to make the actions fail, `&do=fill|<selector>|<text>;click|<selector>` to play the script.
+- Put every message of `errors` in each file of `i18n/`, word for word: a test of the module compares them.
+- `elsewhere` lists the places the preview does not show. Read their templates in each theme: does the longest text wrap, or
+  is it cut? Add the CSS now, and say in your report which ones are still to be looked at.
 - **Do not change the contract, nor work around it.** A field is missing, a state makes no sense: stop and say so.
 - Write only in `view/frontend/` and `i18n/`.
 

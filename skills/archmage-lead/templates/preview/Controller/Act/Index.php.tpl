@@ -34,11 +34,12 @@ class Index implements HttpPostActionInterface
         $view = (string)$this->request->getParam('view');
         $error = (string)$this->request->getParam('error');
         $data = $this->examples->get($view);
-        if (in_array($error, $this->examples->errors($view, (string)$this->request->getParam('action')), true)) {
+        $messages = $this->examples->errors($view, (string)$this->request->getParam('action'));
+        if (isset($messages[$error])) {
             return $this->jsonFactory->create()->setHttpResponseCode(422)->setData([
                 'ok' => false,
                 'error' => $error,
-                'message' => (string)__('Message for the customer about: %1', $error),
+                'message' => (string)__($messages[$error]),
             ]);
         }
         return $this->jsonFactory->create()->setData(['ok' => true, 'data' => $data]);

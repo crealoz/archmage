@@ -36,29 +36,41 @@ One `view` per block shown. In a temporary folder:
   "views": [{
     "name": "engraving_form",
     "where": "Product page, above the add to cart button",
+    "elsewhere": {
+      "cart": "Text and font, by Magento's item options",
+      "packing_slip": "Text and font, by Magento"
+    },
     "data": {
       "text": "string:20?",
       "font": {"one_of": ["script", "block"]},
       "preview_url": "url?",
+      "surcharge": "price?",
       "lines": {"rows": {"label": "string", "done": "bool"}}
     },
     "states": ["empty", "draft", "locked"],
     "actions": {
-      "save": {"in": {"text": "string:20"}, "errors": ["too_long", "locked"]}
+      "save": {"in": {"text": "string:20"}, "errors": {"locked": "This engraving is already being made."}},
+      "add_to_cart": {"by": "magento", "in": {"text": "string:20"}, "errors": {"too_long": "The engraving is limited to 20 characters."}}
     },
     "examples": {
-      "empty": {"state": "empty", "text": null, "font": "script", "preview_url": null, "lines": []}
+      "empty": {"state": "empty", "text": null, "font": "script", "preview_url": null, "surcharge": "€5.00", "lines": []}
     }
   }]
 }
 ```
 
-- Types: `string`, `string:20` (longest), `url`, `int`, `float`, `bool`; `?` when it can be null; `one_of`; `rows`.
-  Prices and dates arrive **formatted**, as strings: formatting is the back's work.
+- Types: `string`, `string:20` (longest), `url`, `price`, `int`, `float`, `bool`; `?` when it can be null; `one_of`; `rows`.
+  Prices and dates arrive **formatted**, as texts: formatting is the back's work. `price?` is null when there is nothing to
+  pay: the examples must show both in the same state, or the page ends up with a lonely "+".
+- `elsewhere` is every other place where the data shows up again, from the journey of step 1: cart, mini cart, checkout,
+  emails, account, admin, PDF. Say what it shows there, and who writes it: Magento, the back or the front. `{}` when it stays in this block.
+- `actions`: what the customer sends. `"by": "magento"` when a form of Magento carries it (add to cart, checkout): there is
+  no address of ours, but the server refuses all the same. `{}` when the customer sends nothing.
+- `errors`: each reason to refuse, with the message the customer reads. The front puts these in `i18n/`, the back throws the same text.
 - `data` is what is displayed, not what is stored. **It is public**: whoever sees the page can read all of it.
 - `states`, `errors` and `examples` are where late fixes come from. Think of: nothing yet, in progress, refused,
   expired, not allowed, the longest text, accents, no image, no row, many rows. The script refuses a contract
-  whose examples leave out a state, a null, a longest text, an empty list or a list of several rows.
+  whose examples leave out a state, a null, a free price, a longest text, an empty list or a list of several rows.
 
 **Show the contract in plain words and wait for the user's agreement**, with what you decided for them.
 
@@ -80,7 +92,7 @@ and name the two modules: `module:enable --all` would turn on what the project t
 | | Back | Front |
 |---|---|---|
 | Follows | `archmage-build` skill, "With a contract" | `archmage-front` skill |
-| Writes | everything but the next column | `view/frontend/`, `i18n/` |
+| Writes | everything but the next column | `view/frontend/`, `i18n/` with every message of the contract |
 | Proves with | the tests of the contract, green | the preview sheet, one capture per theme |
 | May run | unit tests, `php -l` | `cache:flush`, the theme's CSS build |
 
@@ -94,10 +106,10 @@ and name the two modules: `module:enable --all` would turn on what the project t
 
 ## 5. Put together
 
-1. Bind each interface to its real class: a `<preference>` in the module's `etc/di.xml`, if the back has not.
+1. Bind each interface to its real class: a `<preference>` in the module's `etc/frontend/di.xml`, if the back has not.
 2. Remove the preview: disable `<Vendor>_<Module>Preview`, then `contract.py --clean <Vendor_Module> --root ...`.
-3. `setup:upgrade`, `setup:di:compile`, then go through the whole journey of step 1 **in the real pages**, at phone width
-   too, once for real: type, add to the cart, order. The fake data hides the wrong place and the wrong customer.
+3. `setup:upgrade`, `setup:di:compile`, then go through the whole journey **in the real pages**, at phone width
+   too, once for real: type, add to the cart, order. Look at each place of `elsewhere`, in each theme, with the longest text of the examples. The fake data hides the wrong place and the wrong customer.
 4. All the tests, then the `archmage` skill on the edited files.
 5. Report: what was built, the contract, **what had to be redone in this step and what the contract should have
    said to avoid it**, the new CSS and why, what was not checked.

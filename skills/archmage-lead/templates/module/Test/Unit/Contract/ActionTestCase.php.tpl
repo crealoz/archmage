@@ -31,6 +31,7 @@ abstract class %%{View}%%{Action}TestCase extends TestCase
         self::assertTrue($body['ok']);
         self::assertSame(array_keys(current(%%{View}TestCase::EXAMPLES)), array_keys($body['data']));
     }
+%%[errors
 
     /**
      * @return array<string, array<int, string>>
@@ -54,4 +55,5 @@ abstract class %%{View}%%{Action}TestCase extends TestCase
         self::assertSame($error, $body['error']);
         self::assertNotSame('', trim((string)$body['message']), 'The customer reads this message');
     }
+%%]errors
 }

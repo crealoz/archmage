@@ -9,26 +9,34 @@ contract() { python3 "$ROOT/skills/archmage-lead/contract.py" "$@" --root "$TMP"
 mkdir -p "$TMP/app/code"
 cat > "$TMP/ok.json" <<'JSON'
 {"vendor": "Acme", "module": "Gift", "views": [{
-  "name": "gift_card", "where": "Cart, under the items",
-  "data": {"text": "string:5?", "font": {"one_of": ["script", "block"]}, "is_open": "bool", "count": "int", "rate": "float", "preview_url": "url",
+  "name": "gift_card", "where": "Cart, under the items", "elsewhere": {"packing_slip": "The text, by Magento"},
+  "data": {"text": "string:5?", "font": {"one_of": ["script", "block"]}, "is_open": "bool", "count": "int", "rate": "float", "preview_url": "url", "fee": "price?",
            "lines": {"rows": {"label": "string", "done": "bool?"}}},
   "states": ["empty", "ready"],
-  "actions": {"preview": {"in": {"text": "string:5"}, "errors": ["too_long"]}, "remove": {"in": {}, "errors": []}},
+  "actions": {"preview": {"in": {"text": "string:5"}, "errors": {"too_long": "Five characters, \"no more\"."}}, "remove": {"in": {}, "errors": {}},
+              "add_to_cart": {"by": "magento", "in": {"text": "string:5"}, "errors": {"sold_out": "It's sold out."}}},
   "examples": {
-    "none": {"state": "empty", "text": null, "font": "script", "is_open": false, "count": 0, "rate": 0, "preview_url": "/a", "lines": []},
-    "full": {"state": "ready", "text": "L'été", "font": "block", "is_open": true, "count": 2, "rate": 1.5, "preview_url": "/a",
-             "lines": [{"label": "a", "done": null}, {"label": "b\\", "done": true}]}}}]}
+    "none": {"state": "empty", "text": null, "font": "script", "is_open": false, "count": 0, "rate": 0, "preview_url": "/a", "fee": null, "lines": []},
+    "full": {"state": "ready", "text": "L'été", "font": "block", "is_open": true, "count": 2, "rate": 1.5, "preview_url": "/a", "fee": "€5.00",
+             "lines": [{"label": "a", "done": null}, {"label": "b\\", "done": true}]},
+    "free": {"state": "ready", "text": "a", "font": "block", "is_open": true, "count": 2, "rate": 1.5, "preview_url": "/a", "fee": null, "lines": [{"label": "a", "done": null}]}}}]}
 JSON
 
 echo "== writes a module and its preview"
 contract "$TMP/ok.json" > "$TMP/out"
 grep -q '/acme-gift-preview/sheet?view=gift_card' "$TMP/out" || fail "the address of the preview must be given"
+grep -q 'packing_slip: The text, by Magento' "$TMP/out" || fail "the other places to check must be given"
 grep -q "'rate' => 0.0" "$TMP/app/code/Acme/Gift/Test/Unit/Contract/GiftCardTestCase.php" || fail "a float must stay a float in PHP"
 grep -rn '%%' "$TMP/app" && fail "a placeholder was left"
 MODULE="$TMP/app/code/Acme/Gift"
-for method in 'getText(): ?string' 'isOpen(): bool' 'getLines(): array' 'getPreviewUrl(): string' 'getPreviewActionUrl(): string'; do
+for method in 'getText(): ?string' 'isOpen(): bool' 'getLines(): array' 'getPreviewUrl(): string' 'getPreviewActionUrl(): string' 'getFee(): ?string' "ERROR_SOLD_OUT = 'sold_out'"; do
   grep -qF "$method" "$MODULE/ViewModel/GiftCardInterface.php" || fail "the interface lacks $method"
 done
+grep -q 'AddToCart' -r "$TMP/app" && fail "an action that Magento answers has no controller of ours, hence no address and no test of it"
+grep -q testNamesTheError "$MODULE/Test/Unit/Contract/GiftCardRemoveTestCase.php" && fail "PHPUnit refuses a test without data: none for an action that cannot fail"
+grep -q testNamesTheError "$MODULE/Test/Unit/Contract/GiftCardPreviewTestCase.php" || fail "each error needs its test"
+grep -q "'too_long' => 'Five characters, \"no more\".'" "$TMP/app/code/Acme/GiftPreview/Model/Examples.php" || fail "the preview must answer with the real message"
+grep -q "'It\\\\'s sold out.'" "$MODULE/Test/Unit/Contract/GiftCardTestCase.php" || fail "the messages must be in the test of the translations"
 if command -v php > /dev/null; then
   find "$TMP/app" -name '*.php' -print0 | xargs -0 -n1 -P4 php -l > "$TMP/lint" || { grep -v '^No syntax' "$TMP/lint"; fail "PHP does not parse"; }
 fi
@@ -71,6 +79,15 @@ refuse "must be one of script, block" 'e["full"]["font"] = "gothic"'
 refuse "must be of type int" 'e["full"]["count"] = True'
 refuse "unknown state" 'e["full"]["state"] = "gone"'
 refuse "missing \['rate'\]" 'del e["full"]["rate"]'
+refuse "missing \['elsewhere'\]" 'del v["elsewhere"]'
+refuse "elsewhere.cart" 'v["elsewhere"] = {"cart": ""}'
+refuse "missing \['actions'\]" 'del v["actions"]'
+refuse "errors gives each error its message" 'v["actions"]["preview"]["errors"] = ["too_long"]'
+refuse "errors.too_long" 'v["actions"]["preview"]["errors"]["too_long"] = ""'
+refuse "by is magento" 'v["actions"]["preview"]["by"] = "me"'
+refuse "fee both paid and free (null) in the same state" 'del e["free"]'
+refuse "fee.*not an empty text" 'e["full"]["fee"] = ""'
+refuse "price?. when it can be free" 'v["data"]["total_price"] = "string"; [row.update(total_price="a") for row in e.values()]'
 refuse "unknown type" 'v["data"]["count"] = "integer"'
 refuse "same method getPreviewActionUrl" 'v["data"]["preview_action_url"] = "url"; [row.update(preview_action_url="/a") for row in e.values()]'
 echo "OK"
